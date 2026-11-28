@@ -1,0 +1,30 @@
+[
+  {
+    "tx_id": "TX-CORP-001",
+    "transaction_timestamp": "2026-06-01 10:00:00",
+    "transaction_date": "2026-06-01",
+    "organization_code": "TELCOPAY",
+    "partner_id": "PTR_CORP_01",
+    "product_code": "TP-DATA-10GB",
+    "amount": 100000.0,
+    "customer_price": 102000.0,
+    "wholesale_cost_hpp": 95000.0,
+    "status": "SUCCESS",
+    "record_revision": 2,
+    "_loaded_at": "2026-06-01 10:00:00"
+  },
+  {
+    "tx_id": "TX-CORP-001",
+    "transaction_timestamp": "2026-06-01 10:00:00",
+    "transaction_date": "2026-06-01",
+    "organization_code": "TELCOPAY",
+    "partner_id": "PTR_CORP_01",
+    "product_code": "TP-DATA-10GB",
+    "amount": 100000.0,
+    "customer_price": 102000.0,
+    "wholesale_cost_hpp": 95000.0,
+    "status": "PENDING",
+    "record_revision": 1,
+    "_loaded_at": "2026-06-01 10:05:00"
+  }
+]

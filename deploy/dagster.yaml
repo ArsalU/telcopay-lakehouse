@@ -1,0 +1,45 @@
+# =============================================================================
+# Dagster Production Configuration
+# Uses PostgreSQL for persistent run/event storage (survives container restarts)
+# =============================================================================
+storage:
+  postgres:
+    postgres_db:
+      hostname:
+        env: DAGSTER_PG_HOST
+      port:
+        env: DAGSTER_PG_PORT
+      username:
+        env: DAGSTER_PG_USER
+      password:
+        env: DAGSTER_PG_PASSWORD
+      db_name:
+        env: DAGSTER_PG_DB
+
+run_launcher:
+  module: dagster.core.launcher.default_run_launcher
+  class: DefaultRunLauncher
+
+run_coordinator:
+  module: dagster.core.run_coordinator
+  class: QueuedRunCoordinator
+  config:
+    tag_concurrency_limits:
+      - key: "heavy_dbt"
+        limit: 1
+      - key: "eod_promote"
+        limit: 1
+      - key: "dagster_worker_slot"
+        limit: 1
+
+code_servers:
+  local_startup_timeout: 600
+
+retention:
+  sensor:
+    purge_after_days: 7
+  schedule:
+    purge_after_days: 7
+  auto_materialize:
+    purge_after_days: 14
+

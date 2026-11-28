@@ -1,0 +1,53 @@
+version: "1.0"
+source_id: "source_4_bank_bnv"
+source_name: "Bank Nusantara Virtual (BNV) Indonesian Corporate CSV"
+file:
+  encoding: "utf-8"
+  allow_bom: true
+  delimiter: ","
+  strict_column_order: false
+  allow_restatement: false
+  trailer_required: false
+  trailer_pattern: "^# TRAILER\\|ROW_COUNT=(\\d+)$"
+
+fields:
+  - name: "Tanggal Transaksi"
+    type: "date"
+    required: true
+    nullable: false
+    date_format: "%Y-%m-%d"
+    alternate_date_formats: ["%d/%m/%Y", "%d-%m-%Y"]
+
+  - name: "Keterangan"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "Cabang"
+    type: "string"
+    required: false
+    nullable: true
+
+  - name: "Jumlah"
+    type: "decimal"
+    required: true
+    nullable: false
+    decimal_sep: ","
+    thousands_sep: "."
+    min_value: 0.01
+    max_value: 500000000000.00
+
+  - name: "Tipe"
+    type: "string"
+    required: true
+    nullable: false
+    enum: ["CR", "DB"]
+
+  - name: "Saldo"
+    type: "decimal"
+    required: true
+    nullable: false
+    decimal_sep: ","
+    thousands_sep: "."
+    min_value: 0.00
+    max_value: 5000000000000.00

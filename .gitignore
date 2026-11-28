@@ -1,0 +1,71 @@
+# =============================================================================
+# TelcoPay Lakehouse - .gitignore
+# =============================================================================
+
+# --- Never commit rendered SQL with credentials ---
+scripts/init_clickhouse_users.sql
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# --- Secrets & Environment (NEVER commit credentials) ---
+.env
+.env.*
+!.env.example
+!*.example
+dlt_ingest/.dlt/secrets.toml
+!dlt_ingest/.dlt/secrets.toml.example
+dlt_ingest/.dlt/config.toml
+
+# --- dbt generated artefacts ---
+dbt_telcopay/target/
+dbt_telcopay/dbt_packages/
+dbt_telcopay/logs/
+dbt_telcopay/.dbt/
+
+# --- Runtime generated CSV drops (keep directory .gitkeep files) ---
+data/drops/**/*.csv
+!data/drops/**/.gitkeep
+
+# --- MinIO Docker volume ---
+minio_data/
+
+# --- GCP & Terraform state ---
+.gcp/
+*.tfstate
+*.tfstate.*
+**/*.tfstate
+**/*.tfstate.*
+.terraform/
+**/.terraform/
+
+# --- Logs & Runtime Artifacts ---
+logs/
+*.log
+graphify-out/
+.system_generated/
+scratch/
+
+# --- Private / Internal Dev & Personal Notes (NEVER push to public OSS repo) ---
+private_docs/
+
+# --- Dagster Local Storage ---
+dagster_home/
+
+# --- IDE / OS ---
+.idea/
+.vscode/
+*.DS_Store
+Thumbs.db
+
+# --- Local Tooling & Telemetry ---
+.agents/
+dbt_telcopay/.user.yml

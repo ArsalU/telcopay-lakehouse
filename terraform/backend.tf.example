@@ -1,0 +1,12 @@
+# =============================================================================
+# TelcoPay Lakehouse - GCS Remote State Backend Template
+# Copy this file to terraform/backend.tf and configure with your state bucket.
+# GCS native object versioning and locking prevents concurrent Terraform mutations.
+# =============================================================================
+
+terraform {
+  backend "gcs" {
+    bucket = "REPLACE_WITH_YOUR_TFSTATE_BUCKET_NAME"
+    prefix = "telcopay/state/prod" # Use 'telcopay/state/staging' for staging
+  }
+}

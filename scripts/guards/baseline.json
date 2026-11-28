@@ -1,0 +1,73 @@
+{
+  "baseline_test_count": 83,
+  "baseline_dbt_test_count": 67,
+  "parity_tolerance_idr": "0.01",
+  "recon_tolerance_idr": "0.01",
+  "oracle_min_recall": 1.0,
+  "oracle_max_false_positives": 0,
+  "tier3_window_days": 7,
+  "tier3_min_history_days": 5,
+  "tier3_mad_k": 4.0,
+  "tier3_min_rel_band": 0.10,
+  "tier3_max_sum_drift_pct": 0.25,
+  "baseline_dates": [
+    "2026-06-01",
+    "2026-06-02",
+    "2026-06-03"
+  ],
+  "posting_signatures": {
+    "post_entry": {
+      "str": "(session: 'Session', idempotency_key: 'str', reference_id: 'str', event_type: 'str', description: 'str', effective_date: 'datetime.date | str', postings: 'Sequence[PostingLineSpec | dict[str, Any] | tuple[Any, ...]]', organization_code: 'str' = 'TELCOPAY', partner_code: 'str | None' = None, actor: 'str' = 'SYSTEM', metadata: 'dict[str, Any] | None' = None) -> 'JournalEntry'",
+      "parameters": [
+        "session",
+        "idempotency_key",
+        "reference_id",
+        "event_type",
+        "description",
+        "effective_date",
+        "postings",
+        "organization_code",
+        "partner_code",
+        "actor",
+        "metadata"
+      ],
+      "defaults": {
+        "organization_code": "TELCOPAY",
+        "partner_code": null,
+        "actor": "SYSTEM",
+        "metadata": null
+      }
+    },
+    "reverse_entry": {
+      "str": "(session: 'Session', original_journal_id: 'uuid.UUID | str', reason: 'str', effective_date: 'datetime.date | str | None' = None, idempotency_key: 'str | None' = None, actor: 'str' = 'SYSTEM') -> 'JournalEntry'",
+      "parameters": [
+        "session",
+        "original_journal_id",
+        "reason",
+        "effective_date",
+        "idempotency_key",
+        "actor"
+      ],
+      "defaults": {
+        "effective_date": null,
+        "idempotency_key": null,
+        "actor": "SYSTEM"
+      }
+    },
+    "get_account_balance": {
+      "str": "(session: 'Session', account_code: 'str') -> 'dict[str, Any]'",
+      "parameters": [
+        "session",
+        "account_code"
+      ],
+      "defaults": {}
+    },
+    "verify_zero_sum": {
+      "str": "(postings: 'Sequence[PostingLineSpec | dict[str, Any] | tuple[Any, ...]]') -> 'list[PostingLineSpec]'",
+      "parameters": [
+        "postings"
+      ],
+      "defaults": {}
+    }
+  }
+}

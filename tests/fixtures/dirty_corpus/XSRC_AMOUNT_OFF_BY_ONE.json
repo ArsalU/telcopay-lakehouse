@@ -1,0 +1,46 @@
+{
+  "internal": [
+    {
+      "tx_id": "TX-CORP-001",
+      "transaction_timestamp": "2026-06-01 10:00:00",
+      "transaction_date": "2026-06-01",
+      "organization_code": "TELCOPAY",
+      "partner_id": "PTR_CORP_01",
+      "product_code": "TP-DATA-10GB",
+      "amount": 100000.0,
+      "customer_price": 102000.0,
+      "wholesale_cost_hpp": 95000.0,
+      "status": "SUCCESS",
+      "record_revision": 0,
+      "_loaded_at": "2026-06-01 10:00:00"
+    },
+    {
+      "tx_id": "TX-CORP-002",
+      "transaction_timestamp": "2026-06-01 11:00:00",
+      "transaction_date": "2026-06-01",
+      "organization_code": "TELCOPAY",
+      "partner_id": "PTR_CORP_01",
+      "product_code": "CW-PULSA-25K",
+      "amount": 25000.0,
+      "customer_price": 26000.0,
+      "wholesale_cost_hpp": 24000.0,
+      "status": "SUCCESS",
+      "record_revision": 0,
+      "_loaded_at": "2026-06-01 10:00:00"
+    }
+  ],
+  "biller": [
+    {
+      "settlement_id": "STL-001",
+      "tx_id": "TX-CORP-001",
+      "settlement_date": "2026-06-01",
+      "wholesale_deducted_idr": 95001.0
+    },
+    {
+      "settlement_id": "STL-002",
+      "tx_id": "TX-CORP-002",
+      "settlement_date": "2026-06-01",
+      "wholesale_deducted_idr": 24000.0
+    }
+  ]
+}

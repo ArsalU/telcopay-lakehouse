@@ -1,0 +1,2 @@
+"break_id","leg_id","settlement_date","grain_key","left_value","right_value","variance_idr","direction_label","reason_code","first_seen_at","age_days","aging_bucket","status","recorded_at"
+"1049281736451920384","leg_2_wholesale_cogs","2026-06-01","2026-06-01",21299650,21299650,0,"RECONCILED_CLOSURE","PRICE_MISMATCH","2026-06-01 23:55:00",0,"0-1d","adjusted","2026-06-01 23:59:00.000000"

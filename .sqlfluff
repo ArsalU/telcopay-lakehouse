@@ -1,0 +1,13 @@
+[sqlfluff]
+dialect = clickhouse
+templater = jinja
+max_line_length = 140
+ignore = parsing,templating
+exclude_rules = LT05,CP01,CP02,CP03,CP04,CP05,CV02,LT01,LT02,LT09,LT12,AM04,AL01,AL09,ST02,ST06,RF02,RF04
+
+[sqlfluff:indentation]
+tab_space_size = 4
+indent_unit = space
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = upper

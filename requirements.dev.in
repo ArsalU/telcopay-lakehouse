@@ -1,0 +1,10 @@
+# TelcoPay Lakehouse - Development Requirements Input
+-r requirements.runtime.in
+
+# --- Development, Linting & Testing ---
+ruff==0.8.4
+sqlfluff==3.3.0
+pytest==8.3.4
+pytest-mock==3.14.0
+duckdb==2.0.0
+hypothesis==6.112.0

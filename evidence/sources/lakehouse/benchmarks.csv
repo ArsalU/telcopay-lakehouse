@@ -1,0 +1,10 @@
+metric,value,limit,status
+Peak ClickHouse Query Memory (50k/day Incremental),540 MB,"1,665 MB",PASS
+Peak ClickHouse Memory (50k/day Full Baseline),"1,120 MB","1,665 MB",PASS
+Peak System RAM Usage (e2-medium Total),"2,340 MB","3,830 MB",PASS
+"dbt Build Incremental Duration (350k rows, threads=1)",58.40s,120.0s,PASS
+Incremental Single-Day Execution (50k rows/day),14.20s,60.0s,PASS
+Ingestion Wall Time (50k rows/day),34.50s,120.0s,PASS
+Fault Injection Benchmark Recall (27 faults),100.0%,100.0%,PASS
+Fault Injection False Positive Rate,0.0%,0.0%,PASS
+Ed25519 Audit Chain Seal Integrity,100.0%,100.0%,PASS

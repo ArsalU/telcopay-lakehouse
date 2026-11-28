@@ -1,0 +1,58 @@
+# =============================================================================
+# TelcoPay Lakehouse - Production Dagster Image (Multi-Stage Build)
+# Runs as dagster-daemon or dagster-webserver (command set by docker-compose)
+# =============================================================================
+
+FROM python:3.11-slim AS builder
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+         build-essential \
+         curl \
+         git \
+  && apt-get clean \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /install
+COPY requirements.runtime.txt ./
+RUN pip install --no-cache-dir --require-hashes --prefix=/install/prefix -r requirements.runtime.txt
+
+# ---------------------------------------------------------------------------
+# Final Runtime Stage
+# ---------------------------------------------------------------------------
+FROM python:3.11-slim
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+         curl \
+         git \
+  && apt-get autoremove -yqq --purge \
+  && apt-get clean \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /install/prefix /usr/local
+
+ENV DAGSTER_HOME=/opt/dagster/dagster_home
+RUN mkdir -p ${DAGSTER_HOME} /opt/dagster/app
+
+RUN groupadd -g 10001 telcopay \
+  && useradd -m -u 10001 -g telcopay -s /bin/bash telcopay \
+  && chown -R telcopay:telcopay /opt/dagster
+
+WORKDIR /opt/dagster/app
+
+COPY --chown=telcopay:telcopay . .
+
+COPY --chown=telcopay:telcopay deploy/dagster.yaml ${DAGSTER_HOME}/dagster.yaml
+COPY --chown=telcopay:telcopay deploy/workspace.yaml ${DAGSTER_HOME}/workspace.yaml
+
+USER telcopay
+
+# Pre-generate dbt_telcopay/target/manifest.json at build time so Dagster webserver
+# and daemon load @dbt_assets cleanly on cold start without an ad-hoc dbt run.
+RUN CLICKHOUSE_PASSWORD=build_time_placeholder dbt parse \
+      --project-dir /opt/dagster/app/dbt_telcopay \
+      --profiles-dir /opt/dagster/app/dbt_telcopay \
+      --target clickhouse_prod \
+      --no-partial-parse \
+  && rm -rf /opt/dagster/app/dbt_telcopay/logs /opt/dagster/app/dbt_telcopay/target/partial_parse.msgpack

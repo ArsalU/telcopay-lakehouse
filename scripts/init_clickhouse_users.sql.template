@@ -1,0 +1,21 @@
+-- =============================================================================
+-- scripts/init_clickhouse_users.sql.template
+-- TelcoPay Lakehouse - Least-Privilege RBAC Initialization for ClickHouse
+-- =============================================================================
+-- Usage: envsubst < init_clickhouse_users.sql.template | clickhouse-client
+-- Required env var: CLICKHOUSE_ETL_PASSWORD_SHA256_HEX
+-- =============================================================================
+
+CREATE DATABASE IF NOT EXISTS raw;
+CREATE DATABASE IF NOT EXISTS silver;
+CREATE DATABASE IF NOT EXISTS gold;
+CREATE DATABASE IF NOT EXISTS quarantine;
+
+CREATE USER IF NOT EXISTS etl_pipeline_user
+IDENTIFIED WITH sha256_hash BY '${CLICKHOUSE_ETL_PASSWORD_SHA256_HEX}';
+
+GRANT SELECT, INSERT, CREATE TABLE, CREATE VIEW, ALTER TABLE, DROP TABLE, DROP VIEW, TRUNCATE ON raw.* TO etl_pipeline_user;
+GRANT SELECT, INSERT, CREATE TABLE, CREATE VIEW, ALTER TABLE, DROP TABLE, DROP VIEW, TRUNCATE ON silver.* TO etl_pipeline_user;
+GRANT SELECT, INSERT, CREATE TABLE, CREATE VIEW, ALTER TABLE, DROP TABLE, DROP VIEW, TRUNCATE ON gold.* TO etl_pipeline_user;
+GRANT SELECT, INSERT, CREATE TABLE, CREATE VIEW, ALTER TABLE, DROP TABLE, DROP VIEW, TRUNCATE ON quarantine.* TO etl_pipeline_user;
+GRANT S3 ON *.* TO etl_pipeline_user;

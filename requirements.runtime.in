@@ -1,0 +1,32 @@
+# TelcoPay Lakehouse - Production Runtime Requirements Input
+
+# --- Orchestration ---
+dagster==1.9.10
+dagster-webserver==1.9.10
+dagster-postgres==0.25.10
+dagster-dbt==0.25.10
+
+# --- Double-Entry Ledger, Cryptographic DMZ & Master API ---
+sqlalchemy==2.0.36
+psycopg2-binary==2.9.10
+cryptography==43.0.1
+fastapi==0.115.6
+uvicorn==0.34.0
+httpx==0.28.1
+
+# --- Multi-Source Ingestion & Storage ---
+dlt[filesystem,s3,postgres,parquet]==1.5.0
+boto3==1.35.80
+pyarrow==18.1.0
+pyiceberg[sql-postgres,pyarrow,s3fs]==0.8.0
+polars==1.17.1
+
+# --- Lakehouse Transformation ---
+dbt-core==1.8.9
+dbt-clickhouse==1.8.9
+
+# --- ClickHouse Client ---
+clickhouse-connect==0.8.10
+
+# --- Data Processing ---
+pandas==2.2.3

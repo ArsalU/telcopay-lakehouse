@@ -1,0 +1,212 @@
+# =============================================================================
+# TelcoPay Lakehouse - Production Docker Compose
+# Target: GCP e2-medium (4GB RAM + 4GB SSD swap)
+# Total memory budget: 3,830M across 6 containers (ClickHouse: 1,400M, Daemon: 1,150M,
+# Postgres: 600M, Webserver: 350M, Stream-Gen: 230M, Master-API: 100M)
+# Zero-Waste Cloud Storage: Apache Iceberg & ClickHouse target GCS via S3-Interop
+# =============================================================================
+
+services:
+  clickhouse-server:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    container_name: telcopay_clickhouse_prod
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8123:8123"
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - /mnt/data/clickhouse-store:/var/lib/clickhouse
+      - ./clickhouse_config/memory_guard.xml:/etc/clickhouse-server/config.d/memory_guard.xml:ro
+      - ./clickhouse_config/log_retention.xml:/etc/clickhouse-server/config.d/log_retention.xml:ro
+      - ./clickhouse_config/named_collections.xml:/etc/clickhouse-server/config.d/named_collections.xml:ro
+      - ./clickhouse_config/user_memory_guard.xml:/etc/clickhouse-server/users.d/user_memory_guard.xml:ro
+      - ../clickhouse_config/users.d/z-access-management.xml:/etc/clickhouse-server/users.d/z-access-management.xml:ro
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-default}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DBT_PASSWORD: ${CLICKHOUSE_DBT_PASSWORD}
+      CLICKHOUSE_INGEST_PASSWORD: ${CLICKHOUSE_INGEST_PASSWORD}
+      CLICKHOUSE_READONLY_PASSWORD: ${CLICKHOUSE_READONLY_PASSWORD}
+      CLICKHOUSE_S3_ACCESS_KEY: ${CLICKHOUSE_S3_ACCESS_KEY:-${AWS_ACCESS_KEY_ID:-}}
+      CLICKHOUSE_S3_SECRET_KEY: ${CLICKHOUSE_S3_SECRET_KEY:-${AWS_SECRET_ACCESS_KEY:-}}
+      CLICKHOUSE_S3_ENDPOINT: ${CLICKHOUSE_S3_ENDPOINT:-https://storage.googleapis.com}
+    deploy:
+      resources:
+        limits:
+          memory: 1400M
+        reservations:
+          memory: 700M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8123/ping || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  dagster-postgres:
+    image: postgres:15.8-alpine
+    container_name: telcopay_postgres_prod
+    restart: unless-stopped
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=192MB"
+      - "-c"
+      - "work_mem=96MB"
+      - "-c"
+      - "effective_cache_size=450MB"
+      - "-c"
+      - "maintenance_work_mem=64MB"
+      - "-c"
+      - "max_wal_size=1GB"
+      - "-c"
+      - "checkpoint_completion_target=0.9"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-telcopay_oltp}
+      POSTGRES_USER: ${POSTGRES_USER:-oltp_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - /mnt/data/postgres-store:/var/lib/postgresql/data
+      - ./postgres_init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    deploy:
+      resources:
+        limits:
+          memory: 600M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-oltp_admin} -d ${POSTGRES_DB:-telcopay_oltp}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  dagster-daemon:
+    image: ghcr.io/${GHCR_OWNER:-telcopay}/telcopay-dagster:${IMAGE_TAG:-1.0.0}
+    container_name: telcopay_dagster_daemon_prod
+    restart: unless-stopped
+    init: true
+    command: ["dagster-daemon", "run", "-w", "/opt/dagster/dagster_home/workspace.yaml"]
+    volumes:
+      - /mnt/data/drops:/opt/dagster/app/data/drops
+    depends_on:
+      dagster-postgres:
+        condition: service_healthy
+      clickhouse-server:
+        condition: service_healthy
+    env_file:
+      - /etc/telcopay/.env
+    environment:
+      DAGSTER_HOME: /opt/dagster/dagster_home
+      TELCOPAY_ENV: prod
+      DBT_TARGET: clickhouse_prod
+      TZ: ${SHOWCASE_TIMEZONE:-Asia/Jakarta}
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    deploy:
+      resources:
+        limits:
+          memory: 1150M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  dagster-webserver:
+    image: ghcr.io/${GHCR_OWNER:-telcopay}/telcopay-dagster:${IMAGE_TAG:-1.0.0}
+    container_name: telcopay_dagster_webserver_prod
+    restart: unless-stopped
+    init: true
+    command: ["dagster-webserver", "-h", "0.0.0.0", "-p", "3000", "-w", "/opt/dagster/dagster_home/workspace.yaml"]
+    volumes:
+      - /mnt/data/drops:/opt/dagster/app/data/drops
+    depends_on:
+      dagster-postgres:
+        condition: service_healthy
+      clickhouse-server:
+        condition: service_healthy
+    env_file:
+      - /etc/telcopay/.env
+    environment:
+      DAGSTER_HOME: /opt/dagster/dagster_home
+      TELCOPAY_ENV: prod
+      DBT_TARGET: clickhouse_prod
+      TZ: ${SHOWCASE_TIMEZONE:-Asia/Jakarta}
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    ports:
+      - "127.0.0.1:3000:3000"
+    deploy:
+      resources:
+        limits:
+          memory: 350M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  master-api:
+    image: ghcr.io/${GHCR_OWNER:-telcopay}/telcopay-app:${IMAGE_TAG:-1.0.0}
+    container_name: telcopay_master_api_prod
+    restart: unless-stopped
+    command: ["uvicorn", "generator.simulators.master_api_service:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "1"]
+    depends_on:
+      dagster-postgres:
+        condition: service_healthy
+    env_file:
+      - /etc/telcopay/.env
+    environment:
+      TELCOPAY_ENV: prod
+    ports:
+      - "127.0.0.1:8001:8001"
+    deploy:
+      resources:
+        limits:
+          memory: 100M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8001/api/v1/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  stream-generator:
+    image: ghcr.io/${GHCR_OWNER:-telcopay}/telcopay-dagster:${IMAGE_TAG:-1.0.0}
+    container_name: telcopay_stream_generator_prod
+    restart: unless-stopped
+    command: ["python", "scripts/stream_ods_worker.py", "--continuous", "--interval", "15", "--batch-size", "174", "--mode", "full", "--timezone", "Asia/Jakarta"]
+    volumes:
+      - /mnt/data/drops:/opt/dagster/app/data/drops
+    depends_on:
+      dagster-postgres:
+        condition: service_healthy
+      clickhouse-server:
+        condition: service_healthy
+    env_file:
+      - /etc/telcopay/.env
+    environment:
+      TELCOPAY_ENV: prod
+      DBT_TARGET: clickhouse_prod
+      TZ: ${SHOWCASE_TIMEZONE:-Asia/Jakarta}
+    deploy:
+      resources:
+        limits:
+          memory: 230M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

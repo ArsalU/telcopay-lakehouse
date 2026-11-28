@@ -1,0 +1,28 @@
+<clickhouse>
+    <profiles>
+        <default>
+            <!-- Per-query cap: 1.15 GB inside 1.665 GB server guard (< 1.2 GB readiness limit) -->
+            <max_memory_usage>1150000000</max_memory_usage>
+            <!-- Core-only aggressive external disk spill (150 MB) for GROUP BY & ORDER BY -->
+            <max_bytes_before_external_group_by>150000000</max_bytes_before_external_group_by>
+            <max_bytes_before_external_sort>150000000</max_bytes_before_external_sort>
+            <!-- Trigger two-level hash aggregation early so external group-by spill reclaims RAM smoothly -->
+            <group_by_two_level_threshold>50000</group_by_two_level_threshold>
+            <group_by_two_level_threshold_bytes>32000000</group_by_two_level_threshold_bytes>
+            <!-- Stream GROUP BY in MergeTree primary-key order when sorted (stg_ledger_postings / stg_biller_settlement) -->
+            <optimize_aggregation_in_order>1</optimize_aggregation_in_order>
+            <!-- Reduce Parquet and pipeline block sizes to minimize per-operator arena spikes -->
+            <input_format_parquet_max_block_size>8192</input_format_parquet_max_block_size>
+            <max_block_size>16384</max_block_size>
+            <min_insert_block_size_rows>65536</min_insert_block_size_rows>
+            <min_insert_block_size_bytes>33554432</min_insert_block_size_bytes>
+            <!-- Use grace_hash with hash fallback so mixed SCD2 LEFT JOINs spill while ASOF LEFT JOINs remain supported in ClickHouse 24.8 -->
+            <join_algorithm>grace_hash,hash</join_algorithm>
+            <max_bytes_in_join>200000000</max_bytes_in_join>
+            <!-- Single-thread execution & inserts on e2-medium to halve concurrent hash/sort arenas -->
+            <max_threads>1</max_threads>
+            <max_insert_threads>1</max_insert_threads>
+            <max_execution_time>600</max_execution_time>
+        </default>
+    </profiles>
+</clickhouse>

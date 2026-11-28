@@ -1,0 +1,31 @@
+version: "1.0"
+description: "Chart of Accounts Mapping for Automated & Approved Reconciliation Adjustments"
+
+legs:
+  leg_1_revenue:
+    name: "Revenue Timing & Clearing Adjustment"
+    debit_account: "1140"
+    credit_account: "4110"
+    event_type: "ADJUSTMENT"
+    description: "Reconciliation adjustment aligning Ledger posted revenue with verified lakehouse clearing"
+
+  leg_2_wholesale_cogs:
+    name: "Carrier Wholesale Cost Adjustment"
+    debit_account: "5110"
+    credit_account: "1130"
+    event_type: "ADJUSTMENT"
+    description: "Wholesale COGS variance adjustment against upstream carrier inventory deposits"
+
+  leg_3_bank_cash:
+    name: "Bank Mutation Timing Suspense Adjustment"
+    debit_account: "1111"
+    credit_account: "1140"
+    event_type: "ADJUSTMENT"
+    description: "Timing clearing adjustment between bank statements and ledger cash balances"
+
+  leg_4_biller_replenishment:
+    name: "Biller Wire Replenishment Confirmation Adjustment"
+    debit_account: "1130"
+    credit_account: "1111"
+    event_type: "ADJUSTMENT"
+    description: "Inventory wire adjustment aligning bank debit and carrier topup confirmation"

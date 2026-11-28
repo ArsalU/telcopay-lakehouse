@@ -1,0 +1,261 @@
+name: Production CD (Zero-Downtime Deployment)
+
+on:
+  workflow_dispatch:
+    inputs:
+      vm_host:
+        description: 'Override VM Host IP (optional, uses GCP_VM_HOST secret if blank)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    name: Build & Push Production Images to GHCR
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.meta.outputs.tag }}
+      owner: ${{ steps.meta.outputs.owner }}
+      repo: ${{ steps.meta.outputs.repo }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set Image Tag
+        id: meta
+        run: |
+          echo "tag=${{ github.sha }}" >> $GITHUB_OUTPUT
+          owner_lc=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "owner=${owner_lc}" >> $GITHUB_OUTPUT
+          repo_lc=$(echo "${{ github.repository }}" | cut -d/ -f2 | tr '[:upper:]' '[:lower:]')
+          echo "repo=${repo_lc}" >> $GITHUB_OUTPUT
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & Push TelcoPay App Image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: ghcr.io/${{ steps.meta.outputs.owner }}/${{ steps.meta.outputs.repo }}-app:${{ github.sha }}
+
+      - name: Build & Push TelcoPay Dagster Image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: Dockerfile.dagster
+          push: true
+          tags: ghcr.io/${{ steps.meta.outputs.owner }}/${{ steps.meta.outputs.repo }}-dagster:${{ github.sha }}
+
+  deploy-to-gcp:
+    name: Dispatch Production Update
+    needs: [build-and-push]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Deployment Prerequisites
+        id: preflight
+        env:
+          SSH_KEY: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
+          SECRET_VM_HOST: ${{ secrets.GCP_VM_HOST }}
+          INPUT_VM_HOST: ${{ inputs.vm_host }}
+          VM_USER: ${{ secrets.GCP_VM_USER || 'telcopay_ops' }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          TARGET_HOST="${INPUT_VM_HOST:-$SECRET_VM_HOST}"
+
+          if [ -z "$SSH_KEY" ]; then
+            echo "::warning::GCP_SSH_PRIVATE_KEY secret is not set in GitHub repository settings. Skipping automated deployment."
+            echo "configured=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          if [ -z "$TARGET_HOST" ]; then
+            echo "::warning::GCP_VM_HOST is neither set in secrets nor provided as input. Skipping automated deployment."
+            echo "configured=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          if [ -z "$KNOWN_HOSTS" ]; then
+            echo "::error::SSH_KNOWN_HOSTS secret is missing! Unverified TOFU host key scanning is strictly forbidden."
+            exit 1
+          fi
+
+          echo "configured=true" >> $GITHUB_OUTPUT
+          echo "target_host=$TARGET_HOST" >> $GITHUB_OUTPUT
+          echo "target_user=$VM_USER" >> $GITHUB_OUTPUT
+
+      - name: Configure SSH Key & Connectivity
+        if: steps.preflight.outputs.configured == 'true'
+        id: ssh-setup
+        env:
+          SSH_KEY: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
+          TARGET_HOST: ${{ steps.preflight.outputs.target_host }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+          if ! nc -z -w 5 "$TARGET_HOST" 22 2>/dev/null && ! timeout 5 bash -c "</dev/tcp/$TARGET_HOST/22" 2>/dev/null; then
+            echo "::warning::GCP VM ($TARGET_HOST:22) is unreachable. The host may be powered off by the Auto-Shutdown Sentinel to prevent idle costs. Skipping automated deployment."
+            echo "online=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          echo "online=true" >> $GITHUB_OUTPUT
+
+      - name: Synchronize Static Compose and Config Files
+        if: steps.preflight.outputs.configured == 'true' && steps.ssh-setup.outputs.online == 'true'
+        env:
+          TARGET_HOST: ${{ steps.preflight.outputs.target_host }}
+          TARGET_USER: ${{ steps.preflight.outputs.target_user }}
+        run: |
+          echo "=== Synchronizing deploy/ specs to target host ==="
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
+            ${TARGET_USER}@${TARGET_HOST} "sudo mkdir -p /opt/telcopay/deploy /opt/telcopay/clickhouse_config && sudo chown -R ${TARGET_USER}:${TARGET_USER} /opt/telcopay"
+
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -r \
+            deploy ${TARGET_USER}@${TARGET_HOST}:/opt/telcopay/
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -r \
+            clickhouse_config ${TARGET_USER}@${TARGET_HOST}:/opt/telcopay/
+
+      - name: Deploy Immutable Images with Automatic Rollback
+        if: steps.preflight.outputs.configured == 'true' && steps.ssh-setup.outputs.online == 'true'
+        env:
+          TARGET_HOST: ${{ steps.preflight.outputs.target_host }}
+          TARGET_USER: ${{ steps.preflight.outputs.target_user }}
+          IMAGE_TAG: ${{ github.sha }}
+          REPO_OWNER: ${{ needs.build-and-push.outputs.owner }}
+          REPO_NAME: ${{ needs.build-and-push.outputs.repo }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_ACTOR: ${{ github.actor }}
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=15 \
+            ${TARGET_USER}@${TARGET_HOST} << DEPLOY_SCRIPT
+              set -euo pipefail
+
+              echo "=== Acquiring deployment lock ==="
+              exec 200>/tmp/telcopay_deploy.lock
+              flock -n 200 || { echo "Another deployment is currently running"; exit 1; }
+
+              PREV_IMAGE_TAG=""
+              if [ -f /opt/telcopay/.current_image_tag ]; then
+                PREV_IMAGE_TAG=\$(cat /opt/telcopay/.current_image_tag)
+                echo "Previous deployed image tag: \${PREV_IMAGE_TAG}"
+              fi
+
+              NEW_IMAGE_TAG="${IMAGE_TAG}"
+              GHCR_OWNER="${REPO_OWNER}"
+              GHCR_REPO="${REPO_NAME}"
+
+              rollback() {
+                echo "::error::Deployment verification failed! Initiating automatic rollback..."
+                if [ -n "\$PREV_IMAGE_TAG" ]; then
+                  echo "Rolling back to previous tag \${PREV_IMAGE_TAG}..."
+                  cd /opt/telcopay
+                  IMAGE_TAG="\${PREV_IMAGE_TAG}" GHCR_OWNER="\${GHCR_OWNER}" sudo -E docker compose \
+                    --env-file /etc/telcopay/.env \
+                    -f deploy/docker-compose.prod.yml \
+                    up -d --remove-orphans
+                  echo "Rollback successfully applied."
+                else
+                  echo "No PREV_IMAGE_TAG recorded; cannot auto-rollback."
+                fi
+                exit 1
+              }
+              trap rollback ERR
+
+              echo "=== Logging into GHCR and pulling images (\${NEW_IMAGE_TAG}) ==="
+              echo "${GHCR_TOKEN}" | sudo docker login ghcr.io -u "${GHCR_ACTOR}" --password-stdin
+              sudo docker pull ghcr.io/\${GHCR_OWNER}/\${GHCR_REPO}-app:\${NEW_IMAGE_TAG}
+              sudo docker pull ghcr.io/\${GHCR_OWNER}/\${GHCR_REPO}-dagster:\${NEW_IMAGE_TAG}
+
+              echo "=== Starting production services with immutable image tag ==="
+              sudo mkdir -p /mnt/data/drops/biller /mnt/data/drops/bank/bnv /mnt/data/drops/bank/fcsb /mnt/data/drops/voucherhub
+              sudo chown -R 10001:10001 /mnt/data/drops
+
+              cd /opt/telcopay
+              IMAGE_TAG="\${NEW_IMAGE_TAG}" GHCR_OWNER="\${GHCR_OWNER}" sudo -E docker compose \
+                --env-file /etc/telcopay/.env \
+                -f deploy/docker-compose.prod.yml \
+                up -d --remove-orphans
+
+              echo "=== Pruning unused Docker builder cache to preserve boot disk ==="
+              sudo docker image prune -f
+
+              echo "=== Waiting for ClickHouse readiness ==="
+              timeout 60 bash -c 'until sudo docker exec telcopay_clickhouse_prod wget -q --spider http://127.0.0.1:8123/ping 2>/dev/null; do sleep 2; done'
+
+              echo "=== Checking Master API readiness ==="
+              timeout 60 bash -c 'until sudo docker exec telcopay_master_api_prod curl -sf http://127.0.0.1:8001/api/v1/health 2>/dev/null; do sleep 2; done'
+
+              echo "=== Checking Dagster gRPC service health ==="
+              sudo docker exec telcopay_dagster_webserver_prod dagster api grpc-health-check
+              sudo docker exec telcopay_dagster_daemon_prod dagster api grpc-health-check
+
+              echo "=== Applying idempotent PostgreSQL migrations ==="
+              sudo docker exec telcopay_dagster_daemon_prod \
+                python /opt/dagster/app/scripts/migrate_ledger.py
+
+              echo "=== Bootstrapping ClickHouse Hot ODS Speed Layer ==="
+              sudo docker exec telcopay_dagster_daemon_prod \
+                python /opt/dagster/app/scripts/bootstrap_hot_ods.py
+
+              echo "=== Applying declarative dbt seeds ==="
+              sudo docker exec telcopay_dagster_daemon_prod \
+                dbt seed --project-dir /opt/dagster/app/dbt_telcopay \
+                         --profiles-dir /opt/dagster/app/dbt_telcopay \
+                         --target clickhouse_prod \
+                         --threads 1
+
+              echo "=== Initializing Showcase Baseline (when SHOWCASE_MODE=true) ==="
+              sudo docker exec telcopay_dagster_daemon_prod \
+                bash -c 'if [ "\${SHOWCASE_MODE:-false}" = "true" ]; then python /opt/dagster/app/scripts/showcase_engine.py init; fi'
+
+              echo "=== Installing Auto-Shutdown Sentinel timer ==="
+              sudo cp /opt/telcopay/deploy/systemd/telcopay-auto-shutdown.* /etc/systemd/system/
+              sudo systemctl daemon-reload
+              sudo systemctl enable --now telcopay-auto-shutdown.timer
+
+              # Mark successful deployment sentinel
+              echo "\${NEW_IMAGE_TAG}" | sudo tee /opt/telcopay/.current_image_tag > /dev/null
+              trap - ERR
+              echo "=== Production deployment of tag \${NEW_IMAGE_TAG} completed successfully! ==="
+          DEPLOY_SCRIPT
+
+      - name: Export dbt Manifest to GCS for Slim CI
+        if: steps.preflight.outputs.configured == 'true' && steps.ssh-setup.outputs.online == 'true'
+        env:
+          TARGET_HOST: ${{ steps.preflight.outputs.target_host }}
+          TARGET_USER: ${{ steps.preflight.outputs.target_user }}
+          GCS_PROD_BUCKET: ${{ secrets.GCS_PROD_BUCKET || 'telcopay-prod-bucket' }}
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=15 \
+            ${TARGET_USER}@${TARGET_HOST} << MANIFEST_SCRIPT
+              if sudo docker cp telcopay_dagster_daemon_prod:/opt/dagster/app/dbt_telcopay/target/manifest.json /tmp/manifest.json 2>/dev/null; then
+                gsutil cp /tmp/manifest.json gs://${GCS_PROD_BUCKET}/ci/manifest.json
+                rm -f /tmp/manifest.json
+              else
+                echo "Warning: manifest.json export skipped (file does not exist yet)"
+              fi
+          MANIFEST_SCRIPT

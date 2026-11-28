@@ -1,0 +1,9 @@
+[Unit]
+Description=TelcoPay Lakehouse Auto-Shutdown Sentinel
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/telcopay/deploy/scripts/auto_shutdown_sentinel.sh
+StandardOutput=journal
+StandardError=journal

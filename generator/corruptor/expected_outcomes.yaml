@@ -1,0 +1,384 @@
+# generator/corruptor/expected_outcomes.yaml
+# ============================================
+# TelcoPay Lakehouse - Pre-Registered Fault Outcomes Specification
+#
+# STRICT MANDATE: This file MUST be pre-registered and committed BEFORE writing
+# any detection, data contract, WAP audit, or quarantine handler code.
+# Testing against self-tailored or retroactively modified faults is strictly prohibited.
+#
+# Valid Expected Outcomes:
+#   - REJECT_FILE: File-level boundary violation; entire drop is rejected at manifest (0 rows loaded).
+#   - QUARANTINE:<REASON_CODE>: Offending record is routed to Dead Letter Queue with deterministic reason code.
+#   - AUTO_HEAL: Ingestion or transformation cleanses/reconciles record deterministically without data loss.
+#   - ALERT_ONLY: Valid payload loaded into Bronze/Gold, generating downstream reconciliation break or operational alert.
+#   - NO_EFFECT: File or record skipped as idempotent duplicate (no new writes or state change).
+
+metadata:
+  version: "1.0.0"
+  registered_phase: "2b.Pre"
+  total_faults: 27
+  minimum_required: 16
+
+faults:
+  # ---------------------------------------------------------------------------
+  # Level 1: File-Level Faults (Byte and Transport Boundaries)
+  # ---------------------------------------------------------------------------
+  FILE_TRUNCATED:
+    id: FILE_TRUNCATED
+    level: FILE
+    description: "Incomplete file transfer or trailer count mismatch (# TRAILER|ROW_COUNT=N)."
+    target_sources:
+      - source_3_biller_coretelco
+      - source_4_bank_bnv
+      - source_4_bank_fcsb
+      - source_5_voucherhub
+    severity: "High: Transport drop truncated mid-row or row count mismatches declared trailer."
+    expected_outcome: "REJECT_FILE"
+    reason_code: "CONTRACT_FILE_TRUNCATED_OR_TRAILER_MISMATCH"
+    handling_layer: "Tier 1: Boundary Contract & Ingestion Manifest"
+
+  FILE_UTF8_BOM:
+    id: FILE_UTF8_BOM
+    level: FILE
+    description: "CSV file prepended with UTF-8 Byte Order Mark (0xEF, 0xBB, 0xBF)."
+    target_sources:
+      - source_3_biller_coretelco
+      - source_4_bank_bnv
+      - source_4_bank_fcsb
+      - source_5_voucherhub
+    severity: "Low: Non-standard BOM header prefix added by Windows spreadsheet software."
+    expected_outcome: "AUTO_HEAL"
+    reason_code: null
+    handling_layer: "Tier 1: Boundary Contract Encoding Normalization"
+
+  FILE_MIXED_CRLF:
+    id: FILE_MIXED_CRLF
+    level: FILE
+    description: "Mixed Windows CRLF (\\r\\n) and Unix LF (\\n) line endings within the same CSV drop."
+    target_sources:
+      - source_3_biller_coretelco
+      - source_4_bank_bnv
+      - source_4_bank_fcsb
+      - source_5_voucherhub
+    severity: "Low: Transport line-ending inconsistency."
+    expected_outcome: "AUTO_HEAL"
+    reason_code: null
+    handling_layer: "Tier 1: Boundary Contract Stream Reader"
+
+  FILE_REPEATED_HEADER:
+    id: FILE_REPEATED_HEADER
+    level: FILE
+    description: "CSV header definition row repeated mid-stream due to concatenated batch exports."
+    target_sources:
+      - source_3_biller_coretelco
+      - source_4_bank_bnv
+      - source_4_bank_fcsb
+      - source_5_voucherhub
+    severity: "Medium: Concatenated batch dump containing duplicate header lines."
+    expected_outcome: "QUARANTINE:CONTRACT_HEADER_REPEATED_MIDFILE"
+    reason_code: "CONTRACT_HEADER_REPEATED_MIDFILE"
+    handling_layer: "Tier 2: Boundary Contract Row Validator"
+
+  FILE_IDENTICAL_REDELIVERY:
+    id: FILE_IDENTICAL_REDELIVERY
+    level: FILE
+    description: "Identical file (matching source, file_date, and SHA-256) delivered multiple times."
+    target_sources:
+      - source_3_biller_coretelco
+      - source_4_bank_bnv
+      - source_4_bank_fcsb
+      - source_5_voucherhub
+    severity: "Low: Upstream scheduler redelivery of already processed batch."
+    expected_outcome: "NO_EFFECT"
+    reason_code: null
+    handling_layer: "Tier 1: Ingestion Manifest Idempotency Gate"
+
+  FILE_RESTATEMENT_NEW_HASH:
+    id: FILE_RESTATEMENT_NEW_HASH
+    level: FILE
+    description: "Same filename re-delivered with modified content and changed SHA-256 hash."
+    target_sources:
+      - source_3_biller_coretelco
+      - source_5_voucherhub
+    severity: "Medium: Upstream carrier or reseller restatement of past settlement partition."
+    expected_outcome: "ALERT_ONLY"
+    reason_code: "RESTATEMENT_SUPERSEDES_PRIOR_HASH"
+    handling_layer: "Tier 1: Ingestion Manifest Restatement Handler"
+
+  # ---------------------------------------------------------------------------
+  # Level 2: Schema-Level Faults (Structural Definition & Types)
+  # ---------------------------------------------------------------------------
+  SCHEMA_COLUMN_ADDED:
+    id: SCHEMA_COLUMN_ADDED
+    level: SCHEMA
+    description: "Additive unexpected column present in CSV header beyond contracted schema."
+    target_sources:
+      - source_3_biller_coretelco
+      - source_4_bank_bnv
+      - source_4_bank_fcsb
+      - source_5_voucherhub
+    severity: "Low: Upstream system appended non-breaking audit or tracking column."
+    expected_outcome: "ALERT_ONLY"
+    reason_code: "SCHEMA_DRIFT_ADDITIVE_COLUMN"
+    handling_layer: "Tier 1: Ingestion Manifest Schema Drift Logger"
+
+  SCHEMA_COLUMN_RENAMED:
+    id: SCHEMA_COLUMN_RENAMED
+    level: SCHEMA
+    description: "Contracted required column renamed, missing, or typoed in CSV header."
+    target_sources:
+      - source_3_biller_coretelco
+      - source_4_bank_bnv
+      - source_4_bank_fcsb
+      - source_5_voucherhub
+    severity: "Critical: Breaking schema change missing mandatory contract attribute."
+    expected_outcome: "REJECT_FILE"
+    reason_code: "CONTRACT_REQUIRED_COLUMN_MISSING"
+    handling_layer: "Tier 1: Boundary Contract Header Validator"
+
+  SCHEMA_COLUMNS_REORDERED:
+    id: SCHEMA_COLUMNS_REORDERED
+    level: SCHEMA
+    description: "Contracted columns supplied in modified sequence violating strict ordering."
+    target_sources:
+      - source_3_biller_coretelco
+      - source_5_voucherhub
+    severity: "Medium: Positional field order mismatch when strict_column_order is enforced."
+    expected_outcome: "REJECT_FILE"
+    reason_code: "CONTRACT_COLUMN_ORDER_MISMATCH"
+    handling_layer: "Tier 1: Boundary Contract Header Validator"
+
+  SCHEMA_TYPE_CHANGED:
+    id: SCHEMA_TYPE_CHANGED
+    level: SCHEMA
+    description: "Non-numeric string literal placed in mandatory numeric decimal column."
+    target_sources:
+      - source_3_biller_coretelco
+      - source_4_bank_bnv
+      - source_4_bank_fcsb
+      - source_5_voucherhub
+    severity: "High: Type corruption preventing numerical conversion without coercion."
+    expected_outcome: "QUARANTINE:CONTRACT_AMOUNT_INVALID_TYPE"
+    reason_code: "CONTRACT_AMOUNT_INVALID_TYPE"
+    handling_layer: "Tier 2: Boundary Contract Field Type Validator"
+
+  # ---------------------------------------------------------------------------
+  # Level 3: Field-Level Faults (Format, Locale, Representations)
+  # ---------------------------------------------------------------------------
+  FIELD_LOCALE_DECIMAL_SWAP:
+    id: FIELD_LOCALE_DECIMAL_SWAP
+    level: FIELD
+    description: "English decimal period (.) inside Indonesian CSV or Indonesian comma (,) inside English CSV."
+    target_sources:
+      - source_4_bank_bnv
+      - source_4_bank_fcsb
+    severity: "High: Incompatible locale formatting distorting monetary values."
+    expected_outcome: "QUARANTINE:CONTRACT_AMOUNT_LOCALE_MISMATCH"
+    reason_code: "CONTRACT_AMOUNT_LOCALE_MISMATCH"
+    handling_layer: "Tier 2: Boundary Contract Locale Parser"
+
+  FIELD_THOUSANDS_SEP_INVALID:
+    id: FIELD_THOUSANDS_SEP_INVALID
+    level: FIELD
+    description: "Malformed or misplaced thousands groupings violating contract locale formatting."
+    target_sources:
+      - source_4_bank_bnv
+    severity: "Medium: Corrupted digit grouping in currency text."
+    expected_outcome: "QUARANTINE:CONTRACT_AMOUNT_LOCALE_MISMATCH"
+    reason_code: "CONTRACT_AMOUNT_LOCALE_MISMATCH"
+    handling_layer: "Tier 2: Boundary Contract Locale Parser"
+
+  FIELD_DATE_FORMAT_SWAP:
+    id: FIELD_DATE_FORMAT_SWAP
+    level: FIELD
+    description: "Non-contracted date format (e.g., dd/MM/yyyy) where ISO yyyy-MM-dd is contracted."
+    target_sources:
+      - source_3_biller_coretelco
+      - source_5_voucherhub
+    severity: "High: Ambiguous date formatting causing day/month inversion."
+    expected_outcome: "QUARANTINE:CONTRACT_DATE_INVALID_FORMAT"
+    reason_code: "CONTRACT_DATE_INVALID_FORMAT"
+    handling_layer: "Tier 2: Boundary Contract Date Parser"
+
+  FIELD_SUBUNIT_CENTS_INFLATION:
+    id: FIELD_SUBUNIT_CENTS_INFLATION
+    level: FIELD
+    description: "Transaction monetary value multiplied by 100x (sub-unit cents) exceeding ceiling."
+    target_sources:
+      - source_1_telcopay_oltp
+      - source_3_biller_coretelco
+      - source_5_voucherhub
+    severity: "Critical: Unit misrepresentation inflating ledger liabilities."
+    expected_outcome: "QUARANTINE:CONTRACT_AMOUNT_OUT_OF_RANGE"
+    reason_code: "CONTRACT_AMOUNT_OUT_OF_RANGE"
+    handling_layer: "Tier 2: Boundary Contract Range Validator"
+
+  FIELD_TIMEZONE_OFFSET_SHIFT:
+    id: FIELD_TIMEZONE_OFFSET_SHIFT
+    level: FIELD
+    description: "Timestamp containing explicit timezone offset (+07:00 or Z) requiring UTC alignment."
+    target_sources:
+      - source_1_telcopay_oltp
+      - source_5_voucherhub
+    severity: "Low: Explicit ISO-8601 offset requiring normalization to canonical UTC event time."
+    expected_outcome: "AUTO_HEAL"
+    reason_code: null
+    handling_layer: "Tier 2: Boundary Contract Timestamp Normalizer"
+
+  FIELD_WHITESPACE_CASE_DRIFT:
+    id: FIELD_WHITESPACE_CASE_DRIFT
+    level: FIELD
+    description: "Code identifier contaminated with untrimmed whitespace or non-standard casing."
+    target_sources:
+      - source_1_telcopay_oltp
+      - source_3_biller_coretelco
+      - source_5_voucherhub
+    severity: "Low: Formatting drift cleanable through canonical trimming and upper-casing."
+    expected_outcome: "AUTO_HEAL"
+    reason_code: null
+    handling_layer: "Tier 2: Boundary Contract Sanitizer"
+
+  # ---------------------------------------------------------------------------
+  # Level 4: Row-Level Semantic Faults (Domain Validation)
+  # ---------------------------------------------------------------------------
+  ROW_INVALID_ENUM:
+    id: ROW_INVALID_ENUM
+    level: ROW
+    description: "Status string literal outside contracted domain enums (e.g., PENDING, ERROR)."
+    target_sources:
+      - source_1_telcopay_oltp
+      - source_3_biller_coretelco
+      - source_5_voucherhub
+    severity: "High: Uncontracted lifecycle state invalidating settlement logic."
+    expected_outcome: "QUARANTINE:CONTRACT_STATUS_INVALID_ENUM"
+    reason_code: "CONTRACT_STATUS_INVALID_ENUM"
+    handling_layer: "Tier 2: Boundary Contract Enum Validator"
+
+  ROW_NEGATIVE_AMOUNT:
+    id: ROW_NEGATIVE_AMOUNT
+    level: ROW
+    description: "Transaction amount is negative or non-positive without being a formal reversal."
+    target_sources:
+      - source_1_telcopay_oltp
+      - source_5_voucherhub
+    severity: "Critical: Negative gross settlement amounts violate clearing conservation."
+    expected_outcome: "QUARANTINE:CONTRACT_AMOUNT_NON_POSITIVE"
+    reason_code: "CONTRACT_AMOUNT_NON_POSITIVE"
+    handling_layer: "Tier 2: Boundary Contract Value Validator"
+
+  ROW_NULL_REQUIRED_FIELD:
+    id: ROW_NULL_REQUIRED_FIELD
+    level: ROW
+    description: "Mandatory required column contains null, None, or empty whitespace."
+    target_sources:
+      - source_1_telcopay_oltp
+      - source_3_biller_coretelco
+      - source_4_bank_bnv
+      - source_4_bank_fcsb
+      - source_5_voucherhub
+    severity: "Critical: Null join key or mandatory attribute prevents dimensional resolution."
+    expected_outcome: "QUARANTINE:CONTRACT_REQUIRED_FIELD_NULL"
+    reason_code: "CONTRACT_REQUIRED_FIELD_NULL"
+    handling_layer: "Tier 2: Boundary Contract Required Validator"
+
+  # ---------------------------------------------------------------------------
+  # Level 5: Cross-Record Faults (Relational & Sequencing Dependencies)
+  # ---------------------------------------------------------------------------
+  XREC_REVERSAL_BEFORE_ORIGINAL:
+    id: XREC_REVERSAL_BEFORE_ORIGINAL
+    level: CROSS_RECORD
+    description: "Reversal or refund event arriving out of sequence prior to the original transaction."
+    target_sources:
+      - source_1_telcopay_oltp
+      - source_1_ledger_postings
+    severity: "Medium: Out-of-order temporal event arrival."
+    expected_outcome: "AUTO_HEAL"
+    reason_code: null
+    handling_layer: "Zone 3: Silver Deterministic Revision Netting"
+
+  XREC_OUT_OF_ORDER_STATUS:
+    id: XREC_OUT_OF_ORDER_STATUS
+    level: CROSS_RECORD
+    description: "Lifecycle status progression arriving out of sequence (e.g. terminal status before pending)."
+    target_sources:
+      - source_1_telcopay_oltp
+    severity: "Medium: Out-of-order temporal status progression in event stream."
+    expected_outcome: "AUTO_HEAL"
+    reason_code: null
+    handling_layer: "Zone 3: Silver Deterministic Revision Netting"
+
+  XREC_ORPHAN_PRODUCT_REF:
+    id: XREC_ORPHAN_PRODUCT_REF
+    level: CROSS_RECORD
+    description: "Transaction references uncataloged product SKU code missing from Master SCD2."
+    target_sources:
+      - source_1_telcopay_oltp
+      - source_5_voucherhub
+    severity: "High: Dimensional lookup failure missing catalog margin and tier specifications."
+    expected_outcome: "QUARANTINE:UNMAPPED_PRODUCT_CODE"
+    reason_code: "UNMAPPED_PRODUCT_CODE"
+    handling_layer: "Zone 4: Dimensional Reference DLQ"
+
+  XREC_ORPHAN_PARTNER_REF:
+    id: XREC_ORPHAN_PARTNER_REF
+    level: CROSS_RECORD
+    description: "Transaction references unregistered B2B partner code missing from Master Tiers."
+    target_sources:
+      - source_1_telcopay_oltp
+      - source_5_voucherhub
+    severity: "High: Dimensional lookup failure missing partner rebate and commission tier."
+    expected_outcome: "QUARANTINE:UNMAPPED_PARTNER_ID"
+    reason_code: "UNMAPPED_PARTNER_ID"
+    handling_layer: "Zone 4: Dimensional Reference DLQ"
+
+  # ---------------------------------------------------------------------------
+  # Level 6: Cross-Source Faults (Multi-Modal Clearing Conservation)
+  # ---------------------------------------------------------------------------
+  XSRC_AMOUNT_OFF_BY_ONE:
+    id: XSRC_AMOUNT_OFF_BY_ONE
+    level: CROSS_SOURCE
+    description: "Monetary pricing discrepancy between internal clearing and upstream carrier settlement."
+    target_sources:
+      - source_3_biller_coretelco
+    severity: "High: Wholesale cost mismatch generating bilateral financial variance."
+    expected_outcome: "ALERT_ONLY"
+    reason_code: "RECON_BREAK_AMOUNT_MISMATCH"
+    handling_layer: "Zone 6: EOD Financial Reconciliation & Break Management"
+
+  XSRC_MISSING_IN_SETTLEMENT:
+    id: XSRC_MISSING_IN_SETTLEMENT
+    level: CROSS_SOURCE
+    description: "Transaction fulfilled in clearinghouse but omitted from upstream carrier settlement."
+    target_sources:
+      - source_3_biller_coretelco
+    severity: "Critical: Unsettled carrier transaction generating uncollected revenue break."
+    expected_outcome: "ALERT_ONLY"
+    reason_code: "RECON_BREAK_MISSING_RIGHT"
+    handling_layer: "Zone 6: EOD Financial Reconciliation & Break Management"
+
+  # ---------------------------------------------------------------------------
+  # Level 7: Temporal & Point-in-Time Faults (SCD Type 2 Alignment)
+  # ---------------------------------------------------------------------------
+  TEMP_LATE_MASTER_EPOCH_FALLBACK:
+    id: TEMP_LATE_MASTER_EPOCH_FALLBACK
+    level: TEMPORAL
+    description: "Transaction event timestamp precedes earliest master SCD2 version creation."
+    target_sources:
+      - source_1_telcopay_oltp
+      - source_5_voucherhub
+    severity: "Medium: Historical transaction pre-dates master data onboarding timestamp."
+    expected_outcome: "AUTO_HEAL"
+    reason_code: null
+    handling_layer: "Zone 3: Silver 1970-01-01 Epoch Bootstrap Version Fallback"
+
+  TEMP_BACKDATED_SCD2_VERSION:
+    id: TEMP_BACKDATED_SCD2_VERSION
+    level: TEMPORAL
+    description: "Transaction arrives backdated into an earlier SCD2 pricing validity window."
+    target_sources:
+      - source_1_telcopay_oltp
+      - source_5_voucherhub
+    severity: "Medium: Late-arriving transaction requires historical point-in-time pricing."
+    expected_outcome: "AUTO_HEAL"
+    reason_code: null
+    handling_layer: "Zone 3: Silver Point-in-Time ASOF Interval Join"

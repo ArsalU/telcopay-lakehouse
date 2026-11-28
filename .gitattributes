@@ -1,0 +1,24 @@
+# .gitattributes - Line-ending normalization & export-ignore rules
+# Enforce LF line endings for Linux container, shell, systemd, and Terraform files
+*.sh text eol=lf
+*.tf text eol=lf
+*.hcl text eol=lf
+*.service text eol=lf
+*.timer text eol=lf
+*.xml text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.sql text eol=lf
+*.py text eol=lf
+Dockerfile* text eol=lf
+Makefile text eol=lf
+
+# Internal audit and remediation docs excluded from `git archive` output
+docs/CODE_REVIEW_AND_REMEDIATION.md export-ignore
+docs/CLAUDES_TAKE_RECAP.md export-ignore
+docs/ROADMAP_TO_10.md export-ignore
+docs/DEPLOY_ASSESSMENT.md export-ignore
+docs/DEPLOYMENT_WALKTHROUGH.md export-ignore
+docs/notebooklm/ export-ignore
+docs/remediation/ export-ignore
+docs/remediation_v2/ export-ignore

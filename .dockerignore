@@ -1,0 +1,48 @@
+# Exclude directories that are large, environment-specific, or contain
+# locked/inaccessible files (e.g. Airflow scheduler symlinks on Windows).
+
+# Airflow / legacy logs (contains locked 'latest' symlink on Windows)
+logs/
+
+# Python virtual environment
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Local data files (mounted via volume at runtime)
+data/
+
+# MinIO local data (mounted via volume at runtime)
+minio_data/
+
+# Git and dev tooling
+.git/
+.git
+.gitignore
+.gcp/
+private_docs/
+graphify-out/
+.pytest_cache/
+.hypothesis/
+target/
+.env*
+*.env
+deploy/.env*
+
+# Terraform state / secrets
+terraform/
+
+# Docs (not needed inside image)
+docs/
+
+# IDE / OS noise
+.vscode/
+.idea/
+*.DS_Store
+Thumbs.db

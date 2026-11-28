@@ -1,0 +1,2 @@
+settlement_id;settlement_date;tx_id;biller_serial_number;msisdn;sku_code;biller_status;wholesale_deducted_idr;biller_timestamp
+STL-001;2026-06-01;TX-001

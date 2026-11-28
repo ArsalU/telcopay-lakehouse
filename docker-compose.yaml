@@ -1,0 +1,250 @@
+# =============================================================================
+# TelcoPay Lakehouse - 5-Source Financial & Telecom Clearing Lakehouse
+# Services:
+#   source_postgres       -> TelcoPay OLTP & Production Double-Entry Ledger (:5434)
+#   test_ledger_postgres  -> Isolated Ephemeral Ledger & Audit DMZ Test DB (:5436)
+#   minio                 -> S3-Compatible Bronze Object Storage (:9000 / :9001)
+#   minio-init            -> One-Shot Bucket Bootstrap (telcopay-data-lake-raw)
+#   clickhouse            -> Medallion OLAP Engine (:8123, Memory Guard Enforced)
+#   dagster               -> 6-Zone Software-Defined Asset Orchestrator (:3000)
+#   master_api            -> Source 2 Enterprise Master Data & SCD2 FastAPI (:8001)
+# =============================================================================
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # 0. Source PostgreSQL - TelcoPay OLTP & Financial Ledger (Port 5434 -> 5432)
+  # ---------------------------------------------------------------------------
+  source_postgres:
+    image: postgres:16.6-alpine
+    container_name: telcopay_source_postgres
+    hostname: source_postgres
+    networks:
+      default:
+        aliases:
+          - source-postgres
+          - source_postgres
+    ports:
+      - "127.0.0.1:5434:5432"
+    environment:
+      POSTGRES_DB: telcopay_oltp
+      POSTGRES_USER: oltp_admin
+      POSTGRES_PASSWORD: oltp_secret
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U oltp_admin -d telcopay_oltp"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---------------------------------------------------------------------------
+  # 0b. Test Ledger PostgreSQL - Ephemeral RAM-Backed Test DB (Port 5436 -> 5432)
+  # ---------------------------------------------------------------------------
+  test_ledger_postgres:
+    image: postgres:16.6-alpine
+    container_name: telcopay_ledger_postgres_test
+    hostname: test_ledger_postgres
+    ports:
+      - "127.0.0.1:5436:5432"
+    environment:
+      POSTGRES_DB: telcopay_ledger_test
+      POSTGRES_USER: oltp_admin
+      POSTGRES_PASSWORD: oltp_secret
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U oltp_admin -d telcopay_ledger_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  # ---------------------------------------------------------------------------
+  # 1. MinIO - S3-Compatible Object Storage (Bronze Landing Zone)
+  # ---------------------------------------------------------------------------
+  minio:
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    container_name: telcopay_minio
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - ./minio_data:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------------------------
+  # 2. MinIO Init - One-Shot Bucket Bootstrapper (telcopay-data-lake-raw)
+  # ---------------------------------------------------------------------------
+  minio-init:
+    image: minio/mc:RELEASE.2025-08-13T08-35-41Z
+    container_name: telcopay_minio_init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 minioadmin minioadmin;
+      mc mb --ignore-existing local/telcopay-data-lake-raw;
+      echo 'Bucket telcopay-data-lake-raw is ready with private access.';
+      exit 0;
+      "
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # 3. ClickHouse - Medallion OLAP Engine (Guardrail G-01 Memory Guard)
+  # ---------------------------------------------------------------------------
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    container_name: telcopay_clickhouse
+    ports:
+      - "127.0.0.1:8123:8123"
+    environment:
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: "clickhouse"
+      CLICKHOUSE_DB: analytics
+      CLICKHOUSE_DBT_PASSWORD: ${CLICKHOUSE_DBT_PASSWORD:-dbt_local}
+      CLICKHOUSE_INGEST_PASSWORD: ${CLICKHOUSE_INGEST_PASSWORD:-ingest_local}
+      CLICKHOUSE_READONLY_PASSWORD: ${CLICKHOUSE_READONLY_PASSWORD:-readonly_local}
+      CLICKHOUSE_S3_ACCESS_KEY: ${AWS_ACCESS_KEY_ID:-minioadmin}
+      CLICKHOUSE_S3_SECRET_KEY: ${AWS_SECRET_ACCESS_KEY:-minioadmin}
+      CLICKHOUSE_S3_ENDPOINT: ${S3_ENDPOINT_URL:-http://minio:9000/telcopay-data-lake-raw/}
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./deploy/clickhouse_config/memory_guard.xml:/etc/clickhouse-server/config.d/memory_guard.xml:ro
+      - ./deploy/clickhouse_config/log_retention.xml:/etc/clickhouse-server/config.d/log_retention.xml:ro
+      - ./deploy/clickhouse_config/named_collections.xml:/etc/clickhouse-server/config.d/named_collections.xml:ro
+      - ./clickhouse_config/users.d/z-access-management.xml:/etc/clickhouse-server/users.d/z-access-management.xml:ro
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8123/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+
+  # ---------------------------------------------------------------------------
+  # 4. Dagster - 6-Zone Software-Defined Asset Orchestrator (Port 3000)
+  # ---------------------------------------------------------------------------
+  dagster:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: telcopay/dagster:1.0.0
+    container_name: telcopay_dagster
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      TELCOPAY_ENV: local
+      DAGSTER_HOME: /opt/dagster/dagster_home
+      POSTGRES_HOST: source_postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: oltp_admin
+      POSTGRES_PASSWORD: oltp_secret
+      POSTGRES_DB: telcopay_oltp
+      LEDGER_DB_URL: postgresql+psycopg2://oltp_admin:oltp_secret@source_postgres:5432/telcopay_oltp
+      SOURCES__POSTGRES__CREDENTIALS: postgresql://oltp_admin:oltp_secret@source_postgres:5432/telcopay_oltp
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://minio:9000
+      S3_ENDPOINT_URL: http://minio:9000
+      BUCKET_NAME: telcopay-data-lake-raw
+      DLT__DESTINATION__FILESYSTEM__CREDENTIALS__AWS_ACCESS_KEY_ID: minioadmin
+      DLT__DESTINATION__FILESYSTEM__CREDENTIALS__AWS_SECRET_ACCESS_KEY: minioadmin
+      DLT__DESTINATION__FILESYSTEM__CREDENTIALS__ENDPOINT_URL: http://minio:9000
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: "8123"
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: "clickhouse"
+      CLICKHOUSE_DB: analytics
+      MASTER_API_URL: http://master_api:8001
+      DISCORD_ALERTS_WEBHOOK_URL: ${DISCORD_ALERTS_WEBHOOK_URL:-}
+      DISCORD_ACTIVITY_WEBHOOK_URL: ${DISCORD_ACTIVITY_WEBHOOK_URL:-}
+      SHOWCASE_TIMEZONE: ${SHOWCASE_TIMEZONE:-Asia/Jakarta}
+      SHOWCASE_DAYS: ${SHOWCASE_DAYS:-3}
+      SHOWCASE_START_DATE: ${SHOWCASE_START_DATE:-}
+      SHOWCASE_PARTITIONS_START_DATE: ${SHOWCASE_PARTITIONS_START_DATE:-}
+      SHOWCASE_FAULT_DAY: ${SHOWCASE_FAULT_DAY:-3}
+      SHOWCASE_FAULT_MODE: ${SHOWCASE_FAULT_MODE:-PRICE_MISMATCH}
+      ENABLE_SHOWCASE_SCHEDULES: ${ENABLE_SHOWCASE_SCHEDULES:-false}
+    volumes:
+      - ./telcopay_orchestration:/opt/dagster/app/telcopay_orchestration
+      - ./dbt_telcopay:/opt/dagster/app/dbt_telcopay
+      - ./ledger:/opt/dagster/app/ledger
+      - ./dlt_ingest:/opt/dagster/app/dlt_ingest
+      - ./data:/opt/dagster/app/data
+      - ./scripts:/opt/dagster/app/scripts
+      - ./generator:/opt/dagster/app/generator
+      - ./tests:/opt/dagster/app/tests
+      - ./pyproject.toml:/opt/dagster/app/pyproject.toml
+      - ./.sqlfluff:/opt/dagster/app/.sqlfluff
+      - dagster-home:/opt/dagster/dagster_home
+    command: dagster dev -h 0.0.0.0 -p 3000 -m telcopay_orchestration
+    depends_on:
+      source_postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # 5. Master Data Service - Source 2 SCD2 FastAPI Server (Port 8001)
+  # ---------------------------------------------------------------------------
+  master_api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: telcopay/master_api:1.0.0
+    container_name: telcopay_master_api
+    working_dir: /opt/dagster/app
+    ports:
+      - "127.0.0.1:8001:8001"
+    environment:
+      TELCOPAY_ENV: local
+      POSTGRES_HOST: source_postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: oltp_admin
+      POSTGRES_PASSWORD: oltp_secret
+      POSTGRES_DB: telcopay_oltp
+      LEDGER_DB_URL: postgresql+psycopg2://oltp_admin:oltp_secret@source_postgres:5432/telcopay_oltp
+      S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+      BUCKET_NAME: telcopay-data-lake-raw
+    volumes:
+      - ./generator:/opt/dagster/app/generator
+      - ./ledger:/opt/dagster/app/ledger
+    command: uvicorn generator.simulators.master_api_service:app --host 0.0.0.0 --port 8001
+    depends_on:
+      source_postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  default:
+    name: telcopay_network
+
+volumes:
+  postgres-data:
+    name: telcopay_postgres_data
+    driver: local
+  clickhouse-data:
+    name: telcopay_clickhouse_data
+    driver: local
+  dagster-home:
+    name: telcopay_dagster_home
+    driver: local

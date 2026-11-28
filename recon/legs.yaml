@@ -1,0 +1,90 @@
+version: "1.0"
+description: "Declarative 5-Leg Financial Reconciliation & Break Management Specification"
+
+tolerance_constant: "RECON_TOLERANCE_IDR"
+
+legs:
+  - id: "leg_1_revenue"
+    description: "Reconciles Double-Entry Ledger posted revenue against Gold Lakehouse recognized revenue."
+    grain: "day"
+    key: "settlement_date"
+    left:
+      model: "stg_ledger_postings"
+      measure: "sumIf(if(direction = 'CREDIT', amount, -amount), account_code IN ('4110', '4115', '4120'))"
+      label: "ledger_revenue_idr"
+    right:
+      model: "gold_daily_revenue"
+      measure: "SUM(gross_revenue_idr)"
+      label: "gold_revenue_idr"
+    tolerance: "RECON_TOLERANCE_IDR"
+    direction_labels:
+      left_greater: "LEDGER_SURPLUS"
+      right_greater: "LAKEHOUSE_SURPLUS"
+
+  - id: "leg_2_wholesale_cogs"
+    description: "Reconciles Gold Lakehouse wholesale HPP against CoreTelco Carrier SFTP settlement deductions."
+    grain: "day"
+    key: "settlement_date"
+    left:
+      model: "gold_daily_revenue"
+      measure: "SUM(wholesale_cost_hpp)"
+      label: "gold_cogs_hpp_idr"
+    right:
+      model: "stg_biller_settlement"
+      measure: "sumIf(wholesale_deducted_idr, biller_status IN ('SETTLED', 'SUCCESS'))"
+      label: "biller_deducted_hpp_idr"
+    tolerance: "RECON_TOLERANCE_IDR"
+    direction_labels:
+      left_greater: "GOLD_COGS_EXCESS"
+      right_greater: "CARRIER_SETTLEMENT_EXCESS"
+
+  - id: "leg_3_bank_cash"
+    description: "Reconciles Double-Entry Ledger net bank cash accounts against actual BNV and FCSB bank mutations."
+    grain: "day"
+    key: "settlement_date"
+    left:
+      model: "stg_ledger_postings"
+      measure: "sumIf(if(direction = 'DEBIT', amount, -amount), account_code IN ('1111', '1112'))"
+      label: "ledger_net_cash_idr"
+    right:
+      model: "stg_bank_mutations"
+      measure: "sumIf(if(direction = 'CR', amount_idr, -amount_idr), 1 = 1)"
+      label: "bank_net_cash_idr"
+    tolerance: "RECON_TOLERANCE_IDR"
+    direction_labels:
+      left_greater: "LEDGER_CASH_SURPLUS"
+      right_greater: "BANK_STATEMENT_SURPLUS"
+
+  - id: "leg_4_biller_replenishment"
+    description: "Reconciles bank statement replenishments against confirmed carrier top-up wires."
+    grain: "day"
+    key: "settlement_date"
+    left:
+      model: "stg_bank_mutations"
+      measure: "sumIf(amount_idr, direction = 'DB' AND mutation_category = 'BILLER_REPLENISH')"
+      label: "bank_biller_replenish_idr"
+    right:
+      model: "master_biller_topup_confirmations"
+      measure: "SUM(confirmed_topup_idr)"
+      label: "confirmed_biller_topup_idr"
+    tolerance: "RECON_TOLERANCE_IDR"
+    direction_labels:
+      left_greater: "BANK_DEBIT_UNCONFIRMED"
+      right_greater: "CONFIRMATION_WITHOUT_DEBIT"
+
+  - id: "leg_5_transaction_volume"
+    description: "Reconciles Gold lakehouse transaction volume against CoreTelco carrier settlement records."
+    grain: "day"
+    key: "settlement_date"
+    left:
+      model: "gold_daily_revenue"
+      measure: "SUM(transaction_count)"
+      label: "gold_tx_count"
+    right:
+      model: "stg_biller_settlement"
+      measure: "countIf(biller_status IN ('SETTLED', 'SUCCESS'))"
+      label: "biller_tx_count"
+    tolerance: "RECON_TOLERANCE_IDR"
+    direction_labels:
+      left_greater: "MISSING_IN_BILLER"
+      right_greater: "UNRECORDED_TOPUP"

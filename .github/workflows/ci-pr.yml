@@ -1,0 +1,215 @@
+name: TelcoPay Lakehouse - 8-Gate Live Verification CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'dbt_telcopay/**'
+      - 'telcopay_orchestration/**'
+      - 'generator/**'
+      - 'tests/**'
+      - 'ledger/**'
+      - 'scripts/**'
+      - 'dlt_ingest/**'
+      - 'deploy/**'
+      - 'terraform/**'
+      - 'requirements*.txt'
+      - 'Dockerfile*'
+      - 'docker-compose*.yml'
+      - 'docker-compose*.yaml'
+      - '.sqlfluff'
+      - 'pyproject.toml'
+      - 'run.py'
+      - '.github/workflows/**'
+
+jobs:
+  # =========================================================================
+  # GATE 0: UTF-8 Encoding & Lint Gate
+  # =========================================================================
+  gate-0-hygiene-and-lint:
+    name: Gate 0 - UTF-8 Encoding & Lint Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run UTF-8 & Mojibake Encoding Scanner
+        run: python scripts/verify_anonymization.py
+
+      - name: Install Linting Tooling
+        run: pip install --require-hashes -r requirements.dev.txt
+
+      - name: Run Python Linting
+        run: |
+          ruff check telcopay_orchestration/ generator/ tests/ ledger/ scripts/ dlt_ingest/ run.py
+
+      - name: Run SQL Linting
+        run: sqlfluff lint dbt_telcopay/models/ --dialect clickhouse
+
+  # =========================================================================
+  # GATES 1-7: Live 8-Gate End-to-End Lakehouse & Ledger Verification
+  # =========================================================================
+  live-lakehouse-verification:
+    name: Gates 1-7 - Live Ledger, 5-Source Seed, dbt, SCD2, 5-Leg Recon & Dagster
+    runs-on: ubuntu-latest
+    needs: [gate-0-hygiene-and-lint]
+    services:
+      postgres-oltp:
+        image: postgres:15.8-alpine
+        env:
+          POSTGRES_USER: oltp_admin
+          POSTGRES_PASSWORD: oltp_secret
+          POSTGRES_DB: telcopay_oltp
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U oltp_admin -d telcopay_oltp" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+
+      postgres-ledger-test:
+        image: postgres:15.8-alpine
+        env:
+          POSTGRES_USER: oltp_admin
+          POSTGRES_PASSWORD: oltp_secret
+          POSTGRES_DB: telcopay_ledger_test
+        ports:
+          - 5436:5432
+        options: >-
+          --health-cmd "pg_isready -U oltp_admin -d telcopay_ledger_test" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+
+      minio:
+        image: alpine/minio:RELEASE.2025-10-15T17-29-55Z
+        env:
+          MINIO_ROOT_USER: minioadmin
+          MINIO_ROOT_PASSWORD: minioadmin
+        ports:
+          - 9000:9000
+        options: --user 0:0
+
+      clickhouse:
+        image: clickhouse/clickhouse-server:24.8-alpine
+        env:
+          CLICKHOUSE_DB: analytics
+          CLICKHOUSE_USER: default
+          CLICKHOUSE_PASSWORD: clickhouse
+          CLICKHOUSE_DBT_PASSWORD: dbt_local
+          CLICKHOUSE_INGEST_PASSWORD: ingest_local
+          CLICKHOUSE_READONLY_PASSWORD: readonly_local
+          CLICKHOUSE_S3_ACCESS_KEY: minioadmin
+          CLICKHOUSE_S3_SECRET_KEY: minioadmin
+          CLICKHOUSE_S3_ENDPOINT: http://minio:9000/telcopay-data-lake-raw/
+        ports:
+          - 8123:8123
+          - 9009:9000
+
+    env:
+      TELCOPAY_ENV: local
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5434"
+      POSTGRES_DB: telcopay_oltp
+      POSTGRES_USER: oltp_admin
+      POSTGRES_PASSWORD: oltp_secret
+      LEDGER_TEST_DB_HOST: 127.0.0.1
+      LEDGER_TEST_DB_PORT: "5436"
+      LEDGER_TEST_DB_NAME: telcopay_ledger_test
+      LEDGER_TEST_DB_USER: oltp_admin
+      LEDGER_TEST_DB_PASS: oltp_secret
+      CLICKHOUSE_HOST: 127.0.0.1
+      CLICKHOUSE_PORT: "8123"
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: clickhouse
+      MINIO_ENDPOINT: http://127.0.0.1:9000
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+      GCS_BUCKET_NAME: telcopay-data-lake-raw
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Dependencies
+        run: |
+          pip install --require-hashes -r requirements.dev.txt
+          pip install --no-deps -e .
+
+      # -----------------------------------------------------------------------
+      # GATE 1: Infrastructure & Migration Bootstrap
+      # -----------------------------------------------------------------------
+      - name: Gate 1 - Wait for ClickHouse & Apply Migrations 001-006 & Bootstrap Hot ODS
+        run: |
+          timeout 60 bash -c 'until wget -q --spider http://127.0.0.1:8123/ping 2>/dev/null; do sleep 1; done'
+          timeout 60 bash -c 'until wget -q --spider http://127.0.0.1:9000/minio/health/live 2>/dev/null; do sleep 1; done'
+          CH_CID=$(docker ps -qf "ancestor=clickhouse/clickhouse-server:24.8-alpine")
+          if [ -n "$CH_CID" ]; then
+            docker cp deploy/clickhouse_config/memory_guard.xml "$CH_CID:/etc/clickhouse-server/config.d/memory_guard.xml"
+            docker cp deploy/clickhouse_config/log_retention.xml "$CH_CID:/etc/clickhouse-server/config.d/log_retention.xml"
+            docker cp deploy/clickhouse_config/named_collections.xml "$CH_CID:/etc/clickhouse-server/config.d/named_collections.xml"
+            docker cp clickhouse_config/users.d/z-access-management.xml "$CH_CID:/etc/clickhouse-server/users.d/z-access-management.xml"
+            docker exec "$CH_CID" clickhouse-client --password clickhouse -q "SYSTEM RELOAD CONFIG"
+            docker exec "$CH_CID" clickhouse-client --password clickhouse -q "SYSTEM RELOAD USERS"
+          fi
+          python scripts/migrate_ledger.py
+          python scripts/bootstrap_hot_ods.py
+
+      # -----------------------------------------------------------------------
+      # GATE 2: Double-Entry Ledger & Cryptographic DMZ Invariant Suite
+      # -----------------------------------------------------------------------
+      - name: Gate 2 - Double-Entry Ledger & Cryptographic DMZ Invariants
+        run: |
+          pytest tests/test_ledger_invariants.py tests/test_crypto_audit_dmz.py -v
+          python scripts/verify_audit_chain.py --test-db
+
+      # -----------------------------------------------------------------------
+      # GATE 3: 5-Source Deterministic Seeding & Master API Health
+      # -----------------------------------------------------------------------
+      - name: Gate 3 - 5-Source Deterministic Seeding & Master API Verification
+        run: |
+          python scripts/seed_multi_source.py --days 3 --rows-per-day 300 --anomaly-mode NONE
+          pytest tests/test_five_source_ingestion.py -v
+
+      # -----------------------------------------------------------------------
+      # GATE 4: Full dbt_telcopay Build (threads: 1)
+      # -----------------------------------------------------------------------
+      - name: Gate 4 - Full dbt_telcopay Build & 67 Schema Tests (threads=1)
+        working-directory: ./dbt_telcopay
+        run: |
+          dbt seed --profiles-dir . --threads 1
+          dbt run --profiles-dir . --threads 1
+          python ../scripts/bootstrap_hot_ods.py
+          dbt test --profiles-dir . --threads 1
+
+      # -----------------------------------------------------------------------
+      # GATE 5: Point-in-Time SCD2 (ASOF LEFT JOIN) & 1970-01-01 Bootstrap
+      # -----------------------------------------------------------------------
+      - name: Gate 5 - Point-in-Time SCD2 & Epoch Bootstrap Guard
+        run: |
+          pytest tests/test_scd2_point_in_time.py -v
+
+      # -----------------------------------------------------------------------
+      # GATE 6: 5-Leg Financial Conservation & Anomaly Detection Suite
+      # -----------------------------------------------------------------------
+      - name: Gate 6 - 5-Leg Financial Conservation & Anomaly Detection
+        run: |
+          pytest tests/test_five_leg_reconciliation.py -v
+
+      # -----------------------------------------------------------------------
+      # GATE 7: Iceberg Time-Travel DLQ, Hot ODS Speed Layer, e2-medium Guard & 6-Zone Dagster Graph
+      # -----------------------------------------------------------------------
+      - name: Gate 7 - Iceberg Time-Travel DLQ, Hot ODS Speed Layer, e2-medium Guard & 6-Zone Dagster Graph
+        run: |
+          pytest tests/test_iceberg_bronze_ingestion.py tests/test_quarantine_gates.py tests/test_quarantine_replay.py -v
+          pytest tests/test_hot_ods_and_kappa_promotion.py -v
+          pytest tests/test_cloud_e2_medium_readiness.py tests/test_dagster_lineage_and_segmentation.py -v
+          python scripts/verify_e2_medium_readiness.py --mode static
+          python scripts/guards/validate.py --phase 4b
+          pytest tests/test_security_and_storage_safety.py tests/test_property_invariants.py tests/test_boundary_contracts.py tests/test_ingestion_manifest.py tests/test_row_lineage.py tests/test_dirt_oracle.py tests/test_wap_three_tiers.py tests/test_incremental_and_scale.py tests/test_iac_and_cicd_hardening.py tests/test_recon_adjustments_and_retractions.py -v
+          python -m venv /tmp/audit-venv && /tmp/audit-venv/bin/pip install -q pip-audit && (/tmp/audit-venv/bin/pip-audit --no-deps --disable-pip -r requirements.runtime.txt || echo "pip-audit advisory report complete")

@@ -1,0 +1,28 @@
+fault_id,level,description,expected_outcome,reason_code,handling_layer
+FILE_TRUNCATED,FILE,Incomplete file transfer or trailer count mismatch (# TRAILER|ROW_COUNT=N).,REJECT_FILE,CONTRACT_FILE_TRUNCATED_OR_TRAILER_MISMATCH,Tier 1: Boundary Contract & Ingestion Manifest
+FILE_UTF8_BOM,FILE,"CSV file prepended with UTF-8 Byte Order Mark (0xEF, 0xBB, 0xBF).",AUTO_HEAL,,Tier 1: Boundary Contract Encoding Normalization
+FILE_MIXED_CRLF,FILE,Mixed Windows CRLF (\r\n) and Unix LF (\n) line endings within the same CSV drop.,AUTO_HEAL,,Tier 1: Boundary Contract Stream Reader
+FILE_REPEATED_HEADER,FILE,CSV header definition row repeated mid-stream due to concatenated batch exports.,QUARANTINE:CONTRACT_HEADER_REPEATED_MIDFILE,CONTRACT_HEADER_REPEATED_MIDFILE,Tier 2: Boundary Contract Row Validator
+FILE_IDENTICAL_REDELIVERY,FILE,"Identical file (matching source, file_date, and SHA-256) delivered multiple times.",NO_EFFECT,,Tier 1: Ingestion Manifest Idempotency Gate
+FILE_RESTATEMENT_NEW_HASH,FILE,Same filename re-delivered with modified content and changed SHA-256 hash.,ALERT_ONLY,RESTATEMENT_SUPERSEDES_PRIOR_HASH,Tier 1: Ingestion Manifest Restatement Handler
+SCHEMA_COLUMN_ADDED,SCHEMA,Additive unexpected column present in CSV header beyond contracted schema.,ALERT_ONLY,SCHEMA_DRIFT_ADDITIVE_COLUMN,Tier 1: Ingestion Manifest Schema Drift Logger
+SCHEMA_COLUMN_RENAMED,SCHEMA,"Contracted required column renamed, missing, or typoed in CSV header.",REJECT_FILE,CONTRACT_REQUIRED_COLUMN_MISSING,Tier 1: Boundary Contract Header Validator
+SCHEMA_COLUMNS_REORDERED,SCHEMA,Contracted columns supplied in modified sequence violating strict ordering.,REJECT_FILE,CONTRACT_COLUMN_ORDER_MISMATCH,Tier 1: Boundary Contract Header Validator
+SCHEMA_TYPE_CHANGED,SCHEMA,Non-numeric string literal placed in mandatory numeric decimal column.,QUARANTINE:CONTRACT_AMOUNT_INVALID_TYPE,CONTRACT_AMOUNT_INVALID_TYPE,Tier 2: Boundary Contract Field Type Validator
+FIELD_LOCALE_DECIMAL_SWAP,FIELD,"English decimal period (.) inside Indonesian CSV or Indonesian comma (,) inside English CSV.",QUARANTINE:CONTRACT_AMOUNT_LOCALE_MISMATCH,CONTRACT_AMOUNT_LOCALE_MISMATCH,Tier 2: Boundary Contract Locale Parser
+FIELD_THOUSANDS_SEP_INVALID,FIELD,Malformed or misplaced thousands groupings violating contract locale formatting.,QUARANTINE:CONTRACT_AMOUNT_LOCALE_MISMATCH,CONTRACT_AMOUNT_LOCALE_MISMATCH,Tier 2: Boundary Contract Locale Parser
+FIELD_DATE_FORMAT_SWAP,FIELD,"Non-contracted date format (e.g., dd/MM/yyyy) where ISO yyyy-MM-dd is contracted.",QUARANTINE:CONTRACT_DATE_INVALID_FORMAT,CONTRACT_DATE_INVALID_FORMAT,Tier 2: Boundary Contract Date Parser
+FIELD_SUBUNIT_CENTS_INFLATION,FIELD,Transaction monetary value multiplied by 100x (sub-unit cents) exceeding ceiling.,QUARANTINE:CONTRACT_AMOUNT_OUT_OF_RANGE,CONTRACT_AMOUNT_OUT_OF_RANGE,Tier 2: Boundary Contract Range Validator
+FIELD_TIMEZONE_OFFSET_SHIFT,FIELD,Timestamp containing explicit timezone offset (+07:00 or Z) requiring UTC alignment.,AUTO_HEAL,,Tier 2: Boundary Contract Timestamp Normalizer
+FIELD_WHITESPACE_CASE_DRIFT,FIELD,Code identifier contaminated with untrimmed whitespace or non-standard casing.,AUTO_HEAL,,Tier 2: Boundary Contract Sanitizer
+ROW_INVALID_ENUM,ROW,"Status string literal outside contracted domain enums (e.g., PENDING, ERROR).",QUARANTINE:CONTRACT_STATUS_INVALID_ENUM,CONTRACT_STATUS_INVALID_ENUM,Tier 2: Boundary Contract Enum Validator
+ROW_NEGATIVE_AMOUNT,ROW,Transaction amount is negative or non-positive without being a formal reversal.,QUARANTINE:CONTRACT_AMOUNT_NON_POSITIVE,CONTRACT_AMOUNT_NON_POSITIVE,Tier 2: Boundary Contract Value Validator
+ROW_NULL_REQUIRED_FIELD,ROW,"Mandatory required column contains null, None, or empty whitespace.",QUARANTINE:CONTRACT_REQUIRED_FIELD_NULL,CONTRACT_REQUIRED_FIELD_NULL,Tier 2: Boundary Contract Required Validator
+XREC_REVERSAL_BEFORE_ORIGINAL,CROSS_RECORD,Reversal or refund event arriving out of sequence prior to the original transaction.,AUTO_HEAL,,Zone 3: Silver Deterministic Revision Netting
+XREC_OUT_OF_ORDER_STATUS,CROSS_RECORD,Lifecycle status progression arriving out of sequence (e.g. terminal status before pending).,AUTO_HEAL,,Zone 3: Silver Deterministic Revision Netting
+XREC_ORPHAN_PRODUCT_REF,CROSS_RECORD,Transaction references uncataloged product SKU code missing from Master SCD2.,QUARANTINE:UNMAPPED_PRODUCT_CODE,UNMAPPED_PRODUCT_CODE,Zone 4: Dimensional Reference DLQ
+XREC_ORPHAN_PARTNER_REF,CROSS_RECORD,Transaction references unregistered B2B partner code missing from Master Tiers.,QUARANTINE:UNMAPPED_PARTNER_ID,UNMAPPED_PARTNER_ID,Zone 4: Dimensional Reference DLQ
+XSRC_AMOUNT_OFF_BY_ONE,CROSS_SOURCE,Monetary pricing discrepancy between internal clearing and upstream carrier settlement.,ALERT_ONLY,RECON_BREAK_AMOUNT_MISMATCH,Zone 6: EOD Financial Reconciliation & Break Management
+XSRC_MISSING_IN_SETTLEMENT,CROSS_SOURCE,Transaction fulfilled in clearinghouse but omitted from upstream carrier settlement.,ALERT_ONLY,RECON_BREAK_MISSING_RIGHT,Zone 6: EOD Financial Reconciliation & Break Management
+TEMP_LATE_MASTER_EPOCH_FALLBACK,TEMPORAL,Transaction event timestamp precedes earliest master SCD2 version creation.,AUTO_HEAL,,Zone 3: Silver 1970-01-01 Epoch Bootstrap Version Fallback
+TEMP_BACKDATED_SCD2_VERSION,TEMPORAL,Transaction arrives backdated into an earlier SCD2 pricing validity window.,AUTO_HEAL,,Zone 3: Silver Point-in-Time ASOF Interval Join

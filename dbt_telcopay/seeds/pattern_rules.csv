@@ -1,0 +1,10 @@
+rule_id,priority,match_column,pattern_type,pattern_value,target_tier,description
+1,10,partner_name,CONTAINS,SHOPAGORA,BUCKET_ECOMMERCE,ShopAgora Marketplace B2B E-Commerce Tier
+2,20,partner_name,CONTAINS,POCKETPAY,BUCKET_EWALLET,PocketPay Digital Wallet Tier
+3,30,partner_name,CONTAINS,QUICKSWITCH,BUCKET_FINTECH,QuickSwitch Remit Interbank Tier
+4,40,partner_name,CONTAINS,SKYBOOK,BUCKET_OTA,SkyBook Travel OTA Tier
+5,50,partner_name,CONTAINS,MINIMART,BUCKET_MODERN_CHANNEL,MiniMart Retail Mock Modern Channel Tier
+6,60,partner_name,CONTAINS,SWITCHNET,BUCKET_SWITCHING_B2B,SwitchNet B2B Payment Switching Tier
+7,70,partner_name,CONTAINS,KOPERASI MITRA,BUCKET_COOPERATIVE,Koperasi Mitra Simulasi Credit Union Tier
+8,80,partner_name,CONTAINS,VOUCHERKIOSK,BUCKET_SERVER_TIER_1,VoucherHub Server Kiosk Resellers
+9,85,partner_name,CONTAINS,VOUCHERKOSK,BUCKET_SERVER_TIER_1,VoucherHub Server Kiosk Resellers Alias

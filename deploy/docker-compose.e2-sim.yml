@@ -1,0 +1,87 @@
+# =============================================================================
+# TelcoPay Lakehouse - Local GCP e2-medium Hardware Constraint Simulation
+# Usage:
+#   docker compose -f docker-compose.yaml -f deploy/docker-compose.e2-sim.yml up -d
+#
+# Replicates production cgroup memory caps, vCPU quotas (2 vCPUs), ClickHouse
+# per-query guards, and isolates local benchmarks from production Discord.
+# Total container memory budget: 3,830 MiB (matching GCP prod e2-medium ceiling).
+# Note: Prod splits dagster-daemon (850M) + dagster-webserver (400M) = 1,250M;
+# local `dagster dev` runs both + code-proxy in one container (~754M idle), so
+# 1,200M leaves ~446M free worker RAM (comparable to prod daemon's ~409M free).
+# =============================================================================
+
+services:
+  source_postgres:
+    mem_limit: 350m
+    memswap_limit: 700m
+    cpus: 1.0
+    deploy:
+      resources:
+        limits:
+          memory: 350M
+          cpus: "1.0"
+
+  test_ledger_postgres:
+    mem_limit: 80m
+    memswap_limit: 160m
+    cpus: 0.5
+    deploy:
+      resources:
+        limits:
+          memory: 80M
+          cpus: "0.5"
+
+  minio:
+    mem_limit: 200m
+    memswap_limit: 400m
+    cpus: 0.5
+    deploy:
+      resources:
+        limits:
+          memory: 200M
+          cpus: "0.5"
+
+  clickhouse:
+    mem_limit: 1850m
+    memswap_limit: 3700m
+    cpus: 2.0
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./deploy/clickhouse_config/memory_guard.xml:/etc/clickhouse-server/config.d/memory_guard.xml:ro
+      - ./deploy/clickhouse_config/log_retention.xml:/etc/clickhouse-server/config.d/log_retention.xml:ro
+      - ./deploy/clickhouse_config/named_collections.xml:/etc/clickhouse-server/config.d/named_collections.xml:ro
+      - ./deploy/clickhouse_config/user_memory_guard.xml:/etc/clickhouse-server/users.d/user_memory_guard.xml:ro
+      - ./clickhouse_config/users.d/z-access-management.xml:/etc/clickhouse-server/users.d/z-access-management.xml:ro
+    deploy:
+      resources:
+        limits:
+          memory: 1850M
+          cpus: "2.0"
+
+  dagster:
+    mem_limit: 1200m
+    memswap_limit: 2400m
+    cpus: 2.0
+    environment:
+      # Isolate local e2-medium ceiling stress tests from production alerts and showcase clock
+      DISCORD_ALERTS_WEBHOOK_URL: ""
+      DISCORD_ACTIVITY_WEBHOOK_URL: ""
+      ENABLE_SHOWCASE_SCHEDULES: "false"
+      SHOWCASE_PARTITIONS_START_DATE: "2026-06-01"
+      SHOWCASE_START_DATE: "2026-06-01"
+    deploy:
+      resources:
+        limits:
+          memory: 1200M
+          cpus: "2.0"
+
+  master_api:
+    mem_limit: 150m
+    memswap_limit: 300m
+    cpus: 0.5
+    deploy:
+      resources:
+        limits:
+          memory: 150M
+          cpus: "0.5"

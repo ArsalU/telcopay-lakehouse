@@ -1,0 +1,66 @@
+version: "1.0"
+source_id: "source_3_biller_coretelco"
+source_name: "CoreTelco Carrier SFTP Settlement"
+file:
+  encoding: "utf-8"
+  allow_bom: true
+  delimiter: ";"
+  strict_column_order: true
+  allow_restatement: true
+  trailer_required: false
+  trailer_pattern: "^# TRAILER\\|ROW_COUNT=(\\d+)$"
+
+fields:
+  - name: "settlement_id"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "settlement_date"
+    type: "date"
+    required: true
+    nullable: false
+    date_format: "%Y-%m-%d"
+
+  - name: "tx_id"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "biller_serial_number"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "msisdn"
+    type: "string"
+    required: true
+    nullable: false
+    regex: "^628\\d{8,12}$"
+
+  - name: "sku_code"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "biller_status"
+    type: "string"
+    required: true
+    nullable: false
+    enum: ["SUCCESS", "SETTLED", "FAILED"]
+
+  - name: "wholesale_deducted_idr"
+    type: "decimal"
+    required: true
+    nullable: false
+    decimal_sep: "."
+    thousands_sep: ""
+    min_value: 0.00
+    max_value: 1000000000.00
+
+  - name: "biller_timestamp"
+    type: "datetime"
+    required: true
+    nullable: false
+    date_format: "%Y-%m-%d %H:%M:%S"
+    timezone: "UTC"

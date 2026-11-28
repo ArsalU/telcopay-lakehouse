@@ -1,0 +1,546 @@
+version: 2
+
+unit_tests:
+  - name: test_fact_transactions_scd2_boundary_match
+    description: "Verify Point-in-Time SCD2 exact boundary match (effective_from vs effective_from - 1s), 1970-01-01 epoch bootstrap, and margin arithmetic"
+    model: fact_transactions
+    given:
+      - input: ref('int_transactions_enriched')
+        rows:
+          # Case 1: Transaction exactly at effective_from (resolves to version 2)
+          - tx_id: 'TX_EXACT_EFF'
+            transaction_id: 'T1'
+            reference_number: 'R1'
+            transaction_date: '2026-06-02'
+            transaction_timestamp: '2026-06-02 00:00:00'
+            organization_code: 'TELCOPAY'
+            partner_id: 'PTR_01'
+            partner_name: 'Partner 1'
+            customer_id: 'C1'
+            customer_name: 'Cust 1'
+            msisdn: '081234567890'
+            product_code: 'P_PULSA_10K'
+            raw_product_name: 'Pulsa 10k'
+            raw_product_category: 'PULSA'
+            amount: 10500.00
+            customer_price: 10500.00
+            raw_hpp: 9800.00
+            raw_wholesale_cost_hpp: 9800.00
+            mitra_fee: 100.00
+            status_code: '00'
+            status: 'SUCCESS'
+            source_sheet_status: 'SUCCESS'
+            source_file_origin: 'telcopay_core.transactions'
+            voucher_code: ''
+            ledger_journal_id: 'J1'
+            source_system: 'TELCOPAY'
+            _loaded_at: '2026-06-02 00:00:00'
+            resolved_product_code: 'P_PULSA_10K'
+            product_name: 'Pulsa 10k'
+            product_category: 'PULSA'
+            biller_code: 'BILLER_01'
+            resolved_hpp_idr: 9800.00
+            resolved_sell_price_idr: 10500.00
+            product_version_num: 2
+            contract_version_num: 1
+            resolved_tier: 'TIER_1'
+            tier_resolution_level: 'L1_SCD2_CONTRACT'
+            business_line: 'PPOB'
+            tax_treatment: 'PPN_11'
+            region: 'Nasional'
+            resolved_rebate_pct: 0.0000
+            gross_revenue_idr: 10500.00
+            wholesale_cost_hpp: 9800.00
+            net_margin_idr: 700.00
+            _source_file: 'pg://test'
+            _source_row: 1
+            _file_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+            _ingested_at: '2026-06-01 00:00:00'
+            _source_version: 0
+            enrichment_status: 'ENRICHED'
+
+          # Case 2: Transaction at effective_from - 1s (resolves to version 1)
+          - tx_id: 'TX_PRIOR_EFF'
+            transaction_id: 'T2'
+            reference_number: 'R2'
+            transaction_date: '2026-06-01'
+            transaction_timestamp: '2026-06-01 23:59:59'
+            organization_code: 'TELCOPAY'
+            partner_id: 'PTR_01'
+            partner_name: 'Partner 1'
+            customer_id: 'C1'
+            customer_name: 'Cust 1'
+            msisdn: '081234567890'
+            product_code: 'P_PULSA_10K'
+            raw_product_name: 'Pulsa 10k'
+            raw_product_category: 'PULSA'
+            amount: 10000.00
+            customer_price: 10000.00
+            raw_hpp: 9500.00
+            raw_wholesale_cost_hpp: 9500.00
+            mitra_fee: 100.00
+            status_code: '00'
+            status: 'SUCCESS'
+            source_sheet_status: 'SUCCESS'
+            source_file_origin: 'telcopay_core.transactions'
+            voucher_code: ''
+            ledger_journal_id: 'J2'
+            source_system: 'TELCOPAY'
+            _loaded_at: '2026-06-01 23:59:59'
+            resolved_product_code: 'P_PULSA_10K'
+            product_name: 'Pulsa 10k'
+            product_category: 'PULSA'
+            biller_code: 'BILLER_01'
+            resolved_hpp_idr: 9500.00
+            resolved_sell_price_idr: 10000.00
+            product_version_num: 1
+            contract_version_num: 1
+            resolved_tier: 'TIER_1'
+            tier_resolution_level: 'L1_SCD2_CONTRACT'
+            business_line: 'PPOB'
+            tax_treatment: 'PPN_11'
+            region: 'Nasional'
+            resolved_rebate_pct: 0.0000
+            gross_revenue_idr: 10000.00
+            wholesale_cost_hpp: 9500.00
+            net_margin_idr: 500.00
+            _source_file: 'pg://test'
+            _source_row: 2
+            _file_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+            _ingested_at: '2026-06-01 00:00:00'
+            _source_version: 0
+            enrichment_status: 'ENRICHED'
+
+          # Case 3: Early epoch transaction (resolves to 1970-01-01 bootstrap version 1)
+          - tx_id: 'TX_EPOCH_BOOTSTRAP'
+            transaction_id: 'T3'
+            reference_number: 'R3'
+            transaction_date: '2020-01-01'
+            transaction_timestamp: '2020-01-01 12:00:00'
+            organization_code: 'TELCOPAY'
+            partner_id: 'PTR_01'
+            partner_name: 'Partner 1'
+            customer_id: 'C1'
+            customer_name: 'Cust 1'
+            msisdn: '081234567890'
+            product_code: 'P_PULSA_10K'
+            raw_product_name: 'Pulsa 10k'
+            raw_product_category: 'PULSA'
+            amount: 10000.00
+            customer_price: 10000.00
+            raw_hpp: 9500.00
+            raw_wholesale_cost_hpp: 9500.00
+            mitra_fee: 100.00
+            status_code: '00'
+            status: 'SUCCESS'
+            source_sheet_status: 'SUCCESS'
+            source_file_origin: 'telcopay_core.transactions'
+            voucher_code: ''
+            ledger_journal_id: 'J3'
+            source_system: 'TELCOPAY'
+            _loaded_at: '2020-01-01 12:00:00'
+            resolved_product_code: 'P_PULSA_10K'
+            product_name: 'Pulsa 10k'
+            product_category: 'PULSA'
+            biller_code: 'BILLER_01'
+            resolved_hpp_idr: 9500.00
+            resolved_sell_price_idr: 10000.00
+            product_version_num: 1
+            contract_version_num: 1
+            resolved_tier: 'TIER_1'
+            tier_resolution_level: 'L1_SCD2_CONTRACT'
+            business_line: 'PPOB'
+            tax_treatment: 'PPN_11'
+            region: 'Nasional'
+            resolved_rebate_pct: 0.0000
+            gross_revenue_idr: 10000.00
+            wholesale_cost_hpp: 9500.00
+            net_margin_idr: 500.00
+            _source_file: 'pg://test'
+            _source_row: 2
+            _file_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+            _ingested_at: '2026-06-01 00:00:00'
+            _source_version: 0
+            enrichment_status: 'ENRICHED'
+
+      - input: ref('dim_product')
+        rows:
+          # Version 1 (Epoch bootstrap from 1970-01-01 until 2026-06-02 00:00:00)
+          - product_key: 1001
+            product_code: 'P_PULSA_10K'
+            product_name: 'Pulsa 10k'
+            product_category: 'PULSA'
+            denom_idr: 10000.00
+            current_hpp_idr: 9500.00
+            current_sell_price_idr: 10000.00
+            biller_code: 'BILLER_01'
+            version_num: 1
+            effective_from: '1970-01-01 00:00:00'
+            effective_to: '2026-06-02 00:00:00'
+            is_current: 0
+            updated_at: '2026-06-01 00:00:00'
+          # Version 2 (Effective from 2026-06-02 00:00:00 onward)
+          - product_key: 1002
+            product_code: 'P_PULSA_10K'
+            product_name: 'Pulsa 10k'
+            product_category: 'PULSA'
+            denom_idr: 10000.00
+            current_hpp_idr: 9800.00
+            current_sell_price_idr: 10500.00
+            biller_code: 'BILLER_01'
+            version_num: 2
+            effective_from: '2026-06-02 00:00:00'
+            effective_to: '2099-12-31 23:59:59'
+            is_current: 1
+            updated_at: '2026-06-02 00:00:00'
+
+      - input: ref('dim_organization')
+        rows:
+          - organization_key: 2001
+            partner_id: 'PTR_01'
+            partner_name: 'Partner 1'
+            partner_tier: 'TIER_1'
+            organization_code: 'TELCOPAY'
+            business_line: 'PPOB'
+            tax_treatment: 'PPN_11'
+            settlement_bank_code: 'BNV'
+            region: 'Nasional'
+            rebate_pct: 0.0000
+            discount_idr: 0.00
+            contract_version_num: 1
+            effective_from: '1970-01-01 00:00:00'
+            effective_to: '2099-12-31 23:59:59'
+            is_current: 1
+            updated_at: '2026-06-01 00:00:00'
+
+    expect:
+      rows:
+        - tx_id: 'TX_EXACT_EFF'
+          product_key: 1002
+          gross_revenue_idr: 10500.00
+          wholesale_cost_hpp: 9800.00
+          net_margin_idr: 700.00
+        - tx_id: 'TX_PRIOR_EFF'
+          product_key: 1001
+          gross_revenue_idr: 10000.00
+          wholesale_cost_hpp: 9500.00
+          net_margin_idr: 500.00
+        - tx_id: 'TX_EPOCH_BOOTSTRAP'
+          product_key: 1001
+          gross_revenue_idr: 10000.00
+          wholesale_cost_hpp: 9500.00
+          net_margin_idr: 500.00
+
+  - name: test_fact_transactions_waterfall_tier_propagation
+    description: "Verify 6-level waterfall tier and level propagation through Gold fact layer"
+    model: fact_transactions
+    given:
+      - input: ref('int_transactions_enriched')
+        rows:
+          - tx_id: 'TX_L1'
+            transaction_id: 'T_L1'
+            reference_number: 'R_L1'
+            transaction_date: '2026-06-01'
+            transaction_timestamp: '2026-06-01 10:00:00'
+            organization_code: 'TELCOPAY'
+            partner_id: 'PTR_01'
+            partner_name: 'Partner One'
+            customer_id: 'C1'
+            customer_name: 'Cust 1'
+            msisdn: '081234567890'
+            product_code: 'P_PULSA_10K'
+            raw_product_name: 'Pulsa 10k'
+            raw_product_category: 'PULSA'
+            amount: 10000.00
+            customer_price: 10000.00
+            raw_hpp: 9500.00
+            raw_wholesale_cost_hpp: 9500.00
+            mitra_fee: 100.00
+            status_code: '00'
+            status: 'SUCCESS'
+            source_sheet_status: 'SUCCESS'
+            source_file_origin: 'telcopay_core.transactions'
+            voucher_code: ''
+            ledger_journal_id: 'J1'
+            source_system: 'TELCOPAY'
+            _loaded_at: '2026-06-01 10:00:00'
+            resolved_product_code: 'P_PULSA_10K'
+            product_name: 'Pulsa 10k'
+            product_category: 'PULSA'
+            biller_code: 'BILLER_01'
+            resolved_hpp_idr: 9500.00
+            resolved_sell_price_idr: 10000.00
+            product_version_num: 1
+            contract_version_num: 1
+            resolved_tier: 'TIER_1'
+            tier_resolution_level: 'L1_SCD2_CONTRACT'
+            business_line: 'PPOB'
+            tax_treatment: 'PPN_11'
+            region: 'Nasional'
+            resolved_rebate_pct: 0.0000
+            gross_revenue_idr: 10000.00
+            wholesale_cost_hpp: 9500.00
+            net_margin_idr: 500.00
+            _source_file: 'pg://test'
+            _source_row: 2
+            _file_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+            _ingested_at: '2026-06-01 00:00:00'
+            _source_version: 0
+            enrichment_status: 'ENRICHED'
+
+          - tx_id: 'TX_L2'
+            transaction_id: 'T_L2'
+            reference_number: 'R_L2'
+            transaction_date: '2026-06-01'
+            transaction_timestamp: '2026-06-01 11:00:00'
+            organization_code: 'TELCOPAY'
+            partner_id: 'PTR_02'
+            partner_name: 'Partner Two'
+            customer_id: 'C2'
+            customer_name: 'Cust 2'
+            msisdn: '081234567891'
+            product_code: 'P_PULSA_10K'
+            raw_product_name: 'Pulsa 10k'
+            raw_product_category: 'PULSA'
+            amount: 10000.00
+            customer_price: 10000.00
+            raw_hpp: 9500.00
+            raw_wholesale_cost_hpp: 9500.00
+            mitra_fee: 100.00
+            status_code: '00'
+            status: 'SUCCESS'
+            source_sheet_status: 'SUCCESS'
+            source_file_origin: 'telcopay_core.transactions'
+            voucher_code: ''
+            ledger_journal_id: 'J2'
+            source_system: 'TELCOPAY'
+            _loaded_at: '2026-06-01 11:00:00'
+            resolved_product_code: 'P_PULSA_10K'
+            product_name: 'Pulsa 10k'
+            product_category: 'PULSA'
+            biller_code: 'BILLER_01'
+            resolved_hpp_idr: 9500.00
+            resolved_sell_price_idr: 10000.00
+            product_version_num: 1
+            contract_version_num: 1
+            resolved_tier: 'TIER_2'
+            tier_resolution_level: 'L2_PARTNER_LOOKUP'
+            business_line: 'PPOB'
+            tax_treatment: 'PPN_11'
+            region: 'Nasional'
+            resolved_rebate_pct: 0.0000
+            gross_revenue_idr: 10000.00
+            wholesale_cost_hpp: 9500.00
+            net_margin_idr: 500.00
+            _source_file: 'pg://test'
+            _source_row: 2
+            _file_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+            _ingested_at: '2026-06-01 00:00:00'
+            _source_version: 0
+            enrichment_status: 'ENRICHED'
+
+          - tx_id: 'TX_L3'
+            transaction_id: 'T_L3'
+            reference_number: 'R_L3'
+            transaction_date: '2026-06-01'
+            transaction_timestamp: '2026-06-01 12:00:00'
+            organization_code: 'TELCOPAY'
+            partner_id: 'PTR_03'
+            partner_name: 'SwitchNet B2B Gateway'
+            customer_id: 'C3'
+            customer_name: 'Cust 3'
+            msisdn: '081234567892'
+            product_code: 'P_PULSA_10K'
+            raw_product_name: 'Pulsa 10k'
+            raw_product_category: 'PULSA'
+            amount: 10000.00
+            customer_price: 10000.00
+            raw_hpp: 9500.00
+            raw_wholesale_cost_hpp: 9500.00
+            mitra_fee: 100.00
+            status_code: '00'
+            status: 'SUCCESS'
+            source_sheet_status: 'SUCCESS'
+            source_file_origin: 'telcopay_core.transactions'
+            voucher_code: ''
+            ledger_journal_id: 'J3'
+            source_system: 'TELCOPAY'
+            _loaded_at: '2026-06-01 12:00:00'
+            resolved_product_code: 'P_PULSA_10K'
+            product_name: 'Pulsa 10k'
+            product_category: 'PULSA'
+            biller_code: 'BILLER_01'
+            resolved_hpp_idr: 9500.00
+            resolved_sell_price_idr: 10000.00
+            product_version_num: 1
+            contract_version_num: 1
+            resolved_tier: 'BUCKET_SWITCHING'
+            tier_resolution_level: 'L3_PATTERN_RULE'
+            business_line: 'SWITCHING'
+            tax_treatment: 'PPN_11'
+            region: 'Nasional'
+            resolved_rebate_pct: 0.0000
+            gross_revenue_idr: 10000.00
+            wholesale_cost_hpp: 9500.00
+            net_margin_idr: 500.00
+            _source_file: 'pg://test'
+            _source_row: 2
+            _file_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+            _ingested_at: '2026-06-01 00:00:00'
+            _source_version: 0
+            enrichment_status: 'ENRICHED'
+
+          - tx_id: 'TX_L4'
+            transaction_id: 'T_L4'
+            reference_number: 'R_L4'
+            transaction_date: '2026-06-01'
+            transaction_timestamp: '2026-06-01 13:00:00'
+            organization_code: 'VOUCHERHUB'
+            partner_id: 'PTR_04'
+            partner_name: 'VoucherHub Reseller'
+            customer_id: 'C4'
+            customer_name: 'Cust 4'
+            msisdn: '081234567893'
+            product_code: 'P_PULSA_10K'
+            raw_product_name: 'Pulsa 10k'
+            raw_product_category: 'PULSA'
+            amount: 10000.00
+            customer_price: 10000.00
+            raw_hpp: 9500.00
+            raw_wholesale_cost_hpp: 9500.00
+            mitra_fee: 100.00
+            status_code: '00'
+            status: 'SUCCESS'
+            source_sheet_status: 'SUCCESS'
+            source_file_origin: 'voucherhub.transactions'
+            voucher_code: 'V123'
+            ledger_journal_id: 'J4'
+            source_system: 'VOUCHERHUB'
+            _loaded_at: '2026-06-01 13:00:00'
+            resolved_product_code: 'P_PULSA_10K'
+            product_name: 'Pulsa 10k'
+            product_category: 'PULSA'
+            biller_code: 'BILLER_01'
+            resolved_hpp_idr: 9500.00
+            resolved_sell_price_idr: 10000.00
+            product_version_num: 1
+            contract_version_num: 1
+            resolved_tier: 'BUCKET_SERVER_TIER_1'
+            tier_resolution_level: 'L4_ORG_DEFAULT'
+            business_line: 'SERVER_RESELLER'
+            tax_treatment: 'PPN_11'
+            region: 'Nasional'
+            resolved_rebate_pct: 0.0000
+            gross_revenue_idr: 10000.00
+            wholesale_cost_hpp: 9500.00
+            net_margin_idr: 500.00
+            _source_file: 'pg://test'
+            _source_row: 2
+            _file_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+            _ingested_at: '2026-06-01 00:00:00'
+            _source_version: 0
+            enrichment_status: 'ENRICHED'
+
+          - tx_id: 'TX_L5'
+            transaction_id: 'T_L5'
+            reference_number: 'R_L5'
+            transaction_date: '2026-06-01'
+            transaction_timestamp: '2026-06-01 14:00:00'
+            organization_code: 'TELCOPAY'
+            partner_id: 'PTR_05'
+            partner_name: 'Direct User'
+            customer_id: 'C5'
+            customer_name: 'Cust 5'
+            msisdn: '081234567894'
+            product_code: 'P_PULSA_10K'
+            raw_product_name: 'CellWave Direct Pulsa'
+            raw_product_category: 'PULSA'
+            amount: 10000.00
+            customer_price: 10000.00
+            raw_hpp: 9500.00
+            raw_wholesale_cost_hpp: 9500.00
+            mitra_fee: 100.00
+            status_code: '00'
+            status: 'SUCCESS'
+            source_sheet_status: 'SUCCESS'
+            source_file_origin: 'telcopay_core.transactions'
+            voucher_code: ''
+            ledger_journal_id: 'J5'
+            source_system: 'TELCOPAY'
+            _loaded_at: '2026-06-01 14:00:00'
+            resolved_product_code: 'P_PULSA_10K'
+            product_name: 'CellWave Direct Pulsa'
+            product_category: 'PULSA'
+            biller_code: 'BILLER_01'
+            resolved_hpp_idr: 9500.00
+            resolved_sell_price_idr: 10000.00
+            product_version_num: 1
+            contract_version_num: 1
+            resolved_tier: 'BUCKET_TELCO_DIRECT'
+            tier_resolution_level: 'L5_CARRIER_OVERRIDE'
+            business_line: 'PPOB'
+            tax_treatment: 'PPN_11'
+            region: 'Nasional'
+            resolved_rebate_pct: 0.0000
+            gross_revenue_idr: 10000.00
+            wholesale_cost_hpp: 9500.00
+            net_margin_idr: 500.00
+            _source_file: 'pg://test'
+            _source_row: 2
+            _file_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+            _ingested_at: '2026-06-01 00:00:00'
+            _source_version: 0
+            enrichment_status: 'ENRICHED'
+
+      - input: ref('dim_product')
+        rows:
+          - product_key: 1001
+            product_code: 'P_PULSA_10K'
+            product_name: 'Pulsa 10k'
+            product_category: 'PULSA'
+            denom_idr: 10000.00
+            current_hpp_idr: 9500.00
+            current_sell_price_idr: 10000.00
+            biller_code: 'BILLER_01'
+            version_num: 1
+            effective_from: '1970-01-01 00:00:00'
+            effective_to: '2099-12-31 23:59:59'
+            is_current: 1
+            updated_at: '2026-06-01 00:00:00'
+
+      - input: ref('dim_organization')
+        rows:
+          - organization_key: 2001
+            partner_id: 'PTR_01'
+            partner_name: 'Partner 1'
+            partner_tier: 'TIER_1'
+            organization_code: 'TELCOPAY'
+            business_line: 'PPOB'
+            tax_treatment: 'PPN_11'
+            settlement_bank_code: 'BNV'
+            region: 'Nasional'
+            rebate_pct: 0.0000
+            discount_idr: 0.00
+            contract_version_num: 1
+            effective_from: '1970-01-01 00:00:00'
+            effective_to: '2099-12-31 23:59:59'
+            is_current: 1
+            updated_at: '2026-06-01 00:00:00'
+
+    expect:
+      rows:
+        - tx_id: 'TX_L1'
+          resolved_tier: 'TIER_1'
+          tier_resolution_level: 'L1_SCD2_CONTRACT'
+        - tx_id: 'TX_L2'
+          resolved_tier: 'TIER_2'
+          tier_resolution_level: 'L2_PARTNER_LOOKUP'
+        - tx_id: 'TX_L3'
+          resolved_tier: 'BUCKET_SWITCHING'
+          tier_resolution_level: 'L3_PATTERN_RULE'
+        - tx_id: 'TX_L4'
+          resolved_tier: 'BUCKET_SERVER_TIER_1'
+          tier_resolution_level: 'L4_ORG_DEFAULT'
+        - tx_id: 'TX_L5'
+          resolved_tier: 'BUCKET_TELCO_DIRECT'
+          tier_resolution_level: 'L5_CARRIER_OVERRIDE'

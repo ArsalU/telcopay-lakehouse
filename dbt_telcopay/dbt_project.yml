@@ -1,0 +1,58 @@
+name: 'dbt_telcopay'
+version: '1.0.0'
+config-version: 2
+
+profile: 'dbt_telcopay'
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+target-path: "target"
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+vars:
+  lookback_days: 3
+  recon_tolerance_idr: 0.01
+  switching_passthrough_product_codes: ['OM', 'TL', 'TP-PULSA-50K']
+  switching_default_fee: 30.0
+  default_ppn_rate: 0.11
+  ppn_12_effective_date: '2025-01-01'
+  ppn_12_rate: 0.12
+
+models:
+  dbt_telcopay:
+    bronze:
+      +schema: raw
+      +materialized: table
+      +tags: ['2_bronze_staging']
+    silver:
+      +schema: silver
+      +materialized: table
+      +tags: ['3_silver_cleansing']
+    quarantine:
+      +schema: quarantine
+      +materialized: table
+      +tags: ['4_quarantine_dlq']
+    gold:
+      +schema: gold
+      +materialized: table
+      +tags: ['5_gold_marts']
+
+seeds:
+  dbt_telcopay:
+    +schema: raw
+    pattern_rules:
+      +column_types:
+        rule_id: Int32
+        priority: Int32
+        match_column: String
+        pattern_type: String
+        pattern_value: String
+        target_tier: String
+        description: String

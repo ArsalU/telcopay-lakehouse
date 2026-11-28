@@ -1,0 +1,31 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: >
+      TelcoPay Lakehouse Bronze Landing Schema (`raw.*`) containing all 5 sources:
+      Source 1 (TelcoPay Core OLTP & Double-Entry Ledger),
+      Source 2 (Enterprise Master Data & SCD2 Pricing Service + Lookups),
+      Source 3 (CoreTelco Carrier SFTP Settlement CSVs),
+      Source 4 (BNV Indonesian & FCSB English MCM Bank Statements),
+      Source 5 (VoucherHub Secondary Reseller Server CSVs).
+    tables:
+      - name: transactions
+        description: "Source 1: TelcoPay Core OLTP transactions (`organization_code = 'TELCOPAY'`)."
+      - name: ledger_postings
+        description: "Source 1: Immutable Double-Entry Ledger postings (`journal_entries` + `postings` + `accounts`)."
+      - name: master_products
+        description: "Source 2: SCD Type 2 Master Products (`valid_from`, `valid_to`, `version_num`) and Master API sync."
+      - name: biller_settlement
+        description: "Source 3: CoreTelco Carrier SFTP semicolon-delimited settlement rows."
+      - name: bank_mutations
+        description: "Source 4: Dual-Bank mutations from Bank Nusantara Virtual (BNV) & First Commercial Settlement Bank (FCSB)."
+      - name: voucherhub_transactions
+        description: "Source 5: VoucherHub secondary reseller platform transactions (`organization_code = 'VOUCHERHUB'`)."
+      - name: catalog_products
+        description: "Source 2 Bronze Parquet lookup for current product catalog and partner tiers."
+      - name: master_biller_topup_confirmations
+        description: "Source 2 Confirmed upstream carrier prepaid inventory replenishment wires."
+      - name: contract_quarantine_failures
+        description: "Zone 4 Gate 1 quarantined rows captured by boundary data contracts across Sources 3-5."

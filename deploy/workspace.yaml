@@ -1,0 +1,6 @@
+# =============================================================================
+# Dagster Workspace - Points to the telcopay_orchestration module
+# =============================================================================
+load_from:
+  - python_module:
+      module_name: telcopay_orchestration

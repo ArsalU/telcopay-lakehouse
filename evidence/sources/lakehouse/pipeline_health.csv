@@ -1,0 +1,4 @@
+"settlement_date","gold_transaction_count","total_gross_revenue_idr","total_net_margin_idr","input_quarantine_count","transform_quarantine_count","open_breaks_count","aged_breaks_critical_count","recon_status","last_reconciled_at","_loaded_at"
+"2026-06-01",500,22612750,1313100,0,0,0,0,"RECONCILED","2026-11-14 07:14:05.503778","2026-11-14 07:14:06"
+"2026-06-02",500,23319050,1346000,0,0,0,0,"RECONCILED","2026-11-14 07:14:05.503778","2026-11-14 07:14:06"
+"2026-06-03",500,22920950,1339400,0,0,0,0,"RECONCILED","2026-11-14 07:14:05.503778","2026-11-14 07:14:06"

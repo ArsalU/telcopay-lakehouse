@@ -1,0 +1,167 @@
+version: "1.0"
+source_id: "source_1_telcopay_oltp"
+source_name: "TelcoPay Core OLTP & Double-Entry Ledger"
+file:
+  encoding: "utf-8"
+  allow_bom: false
+  delimiter: ","
+  strict_column_order: false
+  allow_restatement: false
+  trailer_required: false
+
+fields:
+  - name: "tx_id"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "transaction_id"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "reference_number"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "transaction_timestamp"
+    type: "datetime"
+    required: true
+    nullable: false
+    date_format: "%Y-%m-%d %H:%M:%S"
+    timezone: "UTC"
+
+  - name: "transaction_date"
+    type: "date"
+    required: true
+    nullable: false
+    date_format: "%Y-%m-%d"
+
+  - name: "organization_code"
+    type: "string"
+    required: true
+    nullable: false
+    enum: ["TELCOPAY", "VOUCHERHUB"]
+
+  - name: "partner_id"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "partner_name"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "customer_id"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "customer_name"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "biller_code"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "msisdn"
+    type: "string"
+    required: true
+    nullable: false
+    regex: "^628\\d{8,12}$"
+
+  - name: "product_code"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "product_name"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "product_category"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "amount"
+    type: "decimal"
+    required: true
+    nullable: false
+    decimal_sep: "."
+    thousands_sep: ""
+    min_value: 0.01
+    max_value: 100000000.00
+
+  - name: "customer_price"
+    type: "decimal"
+    required: true
+    nullable: false
+    decimal_sep: "."
+    thousands_sep: ""
+    min_value: 0.01
+    max_value: 100000000.00
+
+  - name: "hpp"
+    type: "decimal"
+    required: true
+    nullable: false
+    decimal_sep: "."
+    thousands_sep: ""
+    min_value: 0.00
+    max_value: 100000000.00
+
+  - name: "wholesale_cost_hpp"
+    type: "decimal"
+    required: true
+    nullable: false
+    decimal_sep: "."
+    thousands_sep: ""
+    min_value: 0.00
+    max_value: 100000000.00
+
+  - name: "mitra_fee"
+    type: "decimal"
+    required: true
+    nullable: false
+    decimal_sep: "."
+    thousands_sep: ""
+    min_value: 0.00
+    max_value: 10000000.00
+
+  - name: "status_code"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "status"
+    type: "string"
+    required: true
+    nullable: false
+    enum: ["SUCCESS", "FAILED", "PENDING", "REVERSED"]
+
+  - name: "source_sheet_status"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "source_file_origin"
+    type: "string"
+    required: true
+    nullable: false
+
+  - name: "voucher_code"
+    type: "string"
+    required: false
+    nullable: true
+
+  - name: "ledger_journal_id"
+    type: "string"
+    required: false
+    nullable: true

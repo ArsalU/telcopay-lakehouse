@@ -1,0 +1,277 @@
+version: 2
+
+models:
+  - name: stg_transactions
+    description: "Source 1 (TelcoPay Core OLTP) deduplicated Bronze staging table."
+    columns:
+      - name: tx_id
+        tests:
+          - not_null
+          - unique
+      - name: transaction_date
+        tests:
+          - not_null
+
+  - name: stg_voucherhub_transactions
+    description: "Source 5 (VoucherHub Secondary Reseller Server) normalized Bronze staging table."
+    columns:
+      - name: tx_id
+        tests:
+          - not_null
+          - unique
+      - name: organization_code
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['VOUCHERHUB']
+
+  - name: stg_master_data
+    description: "Source 2 SCD Type 2 Temporal Master Data staging (`PRODUCT`, `PARTNER_CONTRACT`, `PARTNER`) with 1970-01-01 Epoch Bootstrap Guard."
+    columns:
+      - name: entity_type
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['PRODUCT', 'PARTNER_CONTRACT', 'PARTNER']
+      - name: entity_code
+        tests:
+          - not_null
+
+  - name: stg_biller_settlement
+    description: "Source 3 (CoreTelco Carrier SFTP Settlement CSVs) deduplicated Bronze staging table."
+    columns:
+      - name: settlement_id
+        tests:
+          - not_null
+          - unique
+      - name: settlement_date
+        tests:
+          - not_null
+
+  - name: stg_bank_mutations
+    description: "Source 4 (BNV Indonesian & FCSB English MCM Statements) normalized Bronze staging table."
+    columns:
+      - name: mutation_id
+        tests:
+          - not_null
+          - unique
+      - name: bank_code
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['BNV', 'FCSB']
+      - name: direction
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['CR', 'DB']
+
+  - name: stg_ledger_postings
+    description: "Source 1 (Financial Double-Entry Book-of-Record Postings) Bronze staging table."
+    columns:
+      - name: posting_id
+        tests:
+          - not_null
+          - unique
+      - name: direction
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['DEBIT', 'CREDIT']
+
+  - name: stg_lookups
+    description: "Bronze Parquet lookup staging table (`PRODUCT` & `PARTNER`)."
+    columns:
+      - name: lookup_key
+        tests:
+          - not_null
+      - name: lookup_type
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['PRODUCT', 'PARTNER']
+
+  - name: int_transactions_enriched
+    description: "Silver Point-in-Time SCD2 (`ASOF LEFT JOIN`) and 6-Level Waterfall Enrichment model."
+    columns:
+      - name: tx_id
+        tests:
+          - not_null
+          - unique
+      - name: organization_code
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['TELCOPAY', 'VOUCHERHUB']
+      - name: resolved_tier
+        tests:
+          - not_null
+
+  - name: input_failures
+    description: "Gate 1 Multi-Error Structural Schema Quarantine (DLQ)."
+    columns:
+      - name: failure_count
+        tests:
+          - not_null
+
+  - name: transformation_failures
+    description: "Gate 2 Dimensional Enrichment Quarantine (`UNMAPPED_PRODUCT` / `UNMAPPED_PARTNER`)."
+    columns:
+      - name: tx_id
+        tests:
+          - not_null
+      - name: error_count
+        tests:
+          - not_null
+
+  - name: observability_gate
+    description: "Statistical Rolling Z-Score Volume & Revenue Gate."
+    columns:
+      - name: transaction_date
+        tests:
+          - not_null
+      - name: observability_status
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['HEALTHY', 'Z_SCORE_WARNING', 'QUARANTINE_DETECTED']
+
+  - name: dim_product
+    description: "Conformed Gold Product Dimension."
+    columns:
+      - name: product_code
+        tests:
+          - not_null
+      - name: product_key
+        tests:
+          - not_null
+          - unique
+
+  - name: dim_organization
+    description: "Conformed Multi-Tenant Partner & Organization Dimension (`TELCOPAY` & `VOUCHERHUB`)."
+    columns:
+      - name: organization_key
+        tests:
+          - not_null
+          - unique
+      - name: partner_id
+        tests:
+          - not_null
+      - name: organization_code
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['TELCOPAY', 'VOUCHERHUB']
+
+  - name: dim_time
+    description: "Conformed Calendar Date Dimension."
+    columns:
+      - name: date_key
+        tests:
+          - not_null
+          - unique
+
+  - name: fact_transactions
+    description: "Partitioned Gold Star Schema Transaction Fact Table (`toYYYYMM(date_key)`)."
+    columns:
+      - name: tx_id
+        tests:
+          - not_null
+          - unique
+      - name: _source_file
+        tests:
+          - not_null
+      - name: _source_row
+        tests:
+          - not_null
+      - name: organization_code
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['TELCOPAY', 'VOUCHERHUB']
+
+  - name: gold_daily_revenue
+    description: "Daily Revenue & Settlement Mart across TELCOPAY and VOUCHERHUB."
+    columns:
+      - name: transaction_date
+        tests:
+          - not_null
+      - name: organization_code
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['TELCOPAY', 'VOUCHERHUB']
+
+  - name: gold_monthly_product_summary
+    description: "Executive Monthly Product & Carrier Performance Mart."
+    columns:
+      - name: year_month
+        tests:
+          - not_null
+      - name: product_code
+        tests:
+          - not_null
+
+  - name: audit_eod_reconciliation
+    description: "Append-Only 5-Leg End-of-Day Financial Conservation Audit Log."
+    columns:
+      - name: settlement_date
+        tests:
+          - not_null
+      - name: recon_status
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['RECONCILED', 'CRITICAL_VARIANCE']
+
+  - name: audit_eod_latest
+    description: "Latest 5-Leg EOD Reconciliation Snapshot View via argMax(col, audited_at)."
+    columns:
+      - name: settlement_date
+        tests:
+          - not_null
+          - unique
+      - name: recon_status
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['RECONCILED', 'CRITICAL_VARIANCE']
+
+  - name: gold_reconciliation_summary
+    description: "Executive 5-Leg Clearing & DLQ Health Summary Mart."
+    columns:
+      - name: settlement_date
+        tests:
+          - not_null
+          - unique
+      - name: recon_status
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['RECONCILED', 'CRITICAL_VARIANCE']
+
+  - name: recon_breaks
+    description: "Declarative Financial & Clearing Break Mart (Phase 4b.1) tracking individual variances exceeding tolerance."
+    columns:
+      - name: break_id
+        tests:
+          - not_null
+      - name: leg_id
+        tests:
+          - not_null
+      - name: settlement_date
+        tests:
+          - not_null
+      - name: status
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['open', 'explained', 'adjusted', 'written_off']
+
+  - name: ops_pipeline_health
+    description: "Consolidated Pipeline Health & Observability Mart (Phase 4b.6) tracking daily volumes and reconciliation state."
+    columns:
+      - name: settlement_date
+        tests:
+          - not_null
+          - unique

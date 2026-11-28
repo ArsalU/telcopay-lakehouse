@@ -1,0 +1,3 @@
+settlement_date;settlement_id;tx_id;biller_serial_number;msisdn;sku_code;biller_status;wholesale_deducted_idr;biller_timestamp
+2026-06-01;STL-001;TX-001;BSN-101;628123456789;TP-DATA-10GB;SUCCESS;95000.00;2026-06-01 10:00:00
+2026-06-01;STL-002;TX-002;BSN-102;628123456789;CW-PULSA-25K;SUCCESS;24000.00;2026-06-01 11:00:00

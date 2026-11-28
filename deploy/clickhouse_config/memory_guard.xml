@@ -1,0 +1,20 @@
+<clickhouse>
+    <!-- Guardrail G-01 & Phase 12 e2-medium: Allow ClickHouse server up to 90% of Docker cgroup limit (1850M x 0.90 = 1665M) -->
+    <max_server_memory_usage_to_ram_ratio>0.90</max_server_memory_usage_to_ram_ratio>
+    <!-- Fallback absolute server limit (1.665 GB) -->
+    <max_server_memory_usage>1665000000</max_server_memory_usage>
+    <!-- Core-only low-RAM cache & background pool bounds (prevents 1+ GiB idle cache/merge bloat) -->
+    <mark_cache_size>134217728</mark_cache_size>
+    <index_mark_cache_size>33554432</index_mark_cache_size>
+    <uncompressed_cache_size>0</uncompressed_cache_size>
+    <compiled_expression_cache_size>33554432</compiled_expression_cache_size>
+    <background_pool_size>2</background_pool_size>
+    <background_merges_mutations_concurrency_ratio>2</background_merges_mutations_concurrency_ratio>
+    <background_schedule_pool_size>2</background_schedule_pool_size>
+    <max_concurrent_queries>8</max_concurrent_queries>
+    <merge_tree>
+        <number_of_free_entries_in_pool_to_lower_max_size_of_merge>1</number_of_free_entries_in_pool_to_lower_max_size_of_merge>
+        <number_of_free_entries_in_pool_to_execute_mutation>1</number_of_free_entries_in_pool_to_execute_mutation>
+        <number_of_free_entries_in_pool_to_execute_optimize_entire_partition>1</number_of_free_entries_in_pool_to_execute_optimize_entire_partition>
+    </merge_tree>
+</clickhouse>
