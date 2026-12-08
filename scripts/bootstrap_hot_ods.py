@@ -358,6 +358,164 @@ def bootstrap_hot_ods_schema() -> None:
         organization_code
     """)
 
+    logger.info("Step 5b/6: Creating Per-Partner Burn Pulse, Balance Snapshots & Runway View...")
+    execute_clickhouse_sql("""
+    CREATE TABLE IF NOT EXISTS ods.live_partner_burn_pulse
+    (
+        pulse_minute DateTime,
+        organization_code LowCardinality(String),
+        partner_id String,
+        biller_code LowCardinality(String),
+        tx_count UInt64,
+        gross_revenue_idr Decimal(18, 2),
+        wholesale_hpp_idr Decimal(18, 2),
+        net_margin_idr Decimal(18, 2),
+        _ingested_at DateTime DEFAULT now()
+    )
+    ENGINE = SummingMergeTree((tx_count, gross_revenue_idr, wholesale_hpp_idr, net_margin_idr))
+    PARTITION BY toYYYYMMDD(pulse_minute)
+    ORDER BY (pulse_minute, organization_code, partner_id, biller_code)
+    TTL _ingested_at + INTERVAL 7 DAY DELETE
+    """)
+    execute_clickhouse_sql("ALTER TABLE ods.live_partner_burn_pulse MODIFY TTL _ingested_at + INTERVAL 7 DAY DELETE")
+
+    execute_clickhouse_sql("""
+    CREATE MATERIALIZED VIEW IF NOT EXISTS ods.mv_ods_partner_burn_pulse
+    TO ods.live_partner_burn_pulse
+    AS
+    SELECT
+        toStartOfMinute(transaction_timestamp) AS pulse_minute,
+        organization_code,
+        partner_id,
+        biller_code,
+        count() AS tx_count,
+        sum(amount) AS gross_revenue_idr,
+        sum(wholesale_cost_hpp) AS wholesale_hpp_idr,
+        sum(amount - wholesale_cost_hpp - mitra_fee) AS net_margin_idr,
+        max(_ingested_at) AS _ingested_at
+    FROM ods.rt_events_hot
+    WHERE tx_id != ''
+      AND amount > 0
+      AND customer_price > 0
+      AND product_code != ''
+      AND organization_code != ''
+      AND source_sheet_status = 'SUCCESS'
+      AND transaction_date > toDate('1970-01-01')
+      AND dictHas('ods.dict_active_products', product_code)
+      AND dictHas('ods.dict_active_partners', partner_id)
+    GROUP BY
+        pulse_minute,
+        organization_code,
+        partner_id,
+        biller_code
+    """)
+
+    execute_clickhouse_sql("""
+    CREATE TABLE IF NOT EXISTS ods.live_balance_snapshots
+    (
+        entity_type LowCardinality(String),
+        organization_code LowCardinality(String),
+        entity_code String,
+        account_code LowCardinality(String),
+        remaining_balance_idr Decimal(18, 2),
+        balance_version UInt64,
+        balance_updated_at DateTime,
+        _synced_at DateTime DEFAULT now()
+    )
+    ENGINE = ReplacingMergeTree(_synced_at)
+    ORDER BY (entity_type, organization_code, entity_code)
+    TTL _synced_at + INTERVAL 7 DAY DELETE
+    """)
+    execute_clickhouse_sql("ALTER TABLE ods.live_balance_snapshots MODIFY TTL _synced_at + INTERVAL 7 DAY DELETE")
+
+    execute_clickhouse_sql("""
+    CREATE OR REPLACE VIEW ods.vw_partner_deposit_runway AS
+    WITH
+        partner_burn_15m AS (
+            SELECT
+                'PARTNER' AS entity_type,
+                organization_code,
+                partner_id AS entity_code,
+                toUInt64(sum(tx_count)) AS tx_count_15m,
+                sum(gross_revenue_idr) AS burn_15m_idr,
+                uniqExact(pulse_minute) AS active_minutes_15m
+            FROM ods.live_partner_burn_pulse
+            WHERE pulse_minute >= now() - INTERVAL 15 MINUTE
+            GROUP BY organization_code, partner_id
+        ),
+        biller_burn_15m AS (
+            SELECT
+                'BILLER' AS entity_type,
+                'TELCOPAY' AS organization_code,
+                CAST(biller_code AS String) AS entity_code,
+                toUInt64(sum(tx_count)) AS tx_count_15m,
+                sum(wholesale_hpp_idr) AS burn_15m_idr,
+                uniqExact(pulse_minute) AS active_minutes_15m
+            FROM ods.live_partner_burn_pulse
+            WHERE pulse_minute >= now() - INTERVAL 15 MINUTE
+            GROUP BY biller_code
+        ),
+        combined_burn AS (
+            SELECT * FROM partner_burn_15m
+            UNION ALL
+            SELECT * FROM biller_burn_15m
+        )
+    SELECT
+        b.entity_type AS entity_type,
+        b.organization_code AS organization_code,
+        b.entity_code AS entity_code,
+        b.account_code AS account_code,
+        b.remaining_balance_idr AS remaining_balance_idr,
+        coalesce(burn.tx_count_15m, toUInt64(0)) AS tx_count_15m,
+        coalesce(burn.burn_15m_idr, CAST(0 AS Decimal(18, 2))) AS burn_15m_idr,
+        coalesce(burn.active_minutes_15m, 0) AS active_minutes_15m,
+        round(
+            toFloat64(coalesce(burn.burn_15m_idr, 0)) / greatest(toFloat64(coalesce(burn.active_minutes_15m, 0)), 1.0),
+            2
+        ) AS burn_rate_idr_per_min,
+        if(
+            coalesce(burn.burn_15m_idr, 0) > 0,
+            round(
+                toFloat64(b.remaining_balance_idr)
+                / if(
+                    coalesce(burn.burn_15m_idr, 0) > 0,
+                    toFloat64(burn.burn_15m_idr) / greatest(toFloat64(coalesce(burn.active_minutes_15m, 0)), 1.0),
+                    1.0
+                ),
+                1
+            ),
+            CAST(NULL AS Nullable(Float64))
+        ) AS estimated_runway_minutes,
+        multiIf(
+            coalesce(burn.burn_15m_idr, 0) <= 0, 'IDLE',
+            (
+                toFloat64(b.remaining_balance_idr)
+                / if(
+                    coalesce(burn.burn_15m_idr, 0) > 0,
+                    toFloat64(burn.burn_15m_idr) / greatest(toFloat64(coalesce(burn.active_minutes_15m, 0)), 1.0),
+                    1.0
+                )
+            ) < 30.0, 'CRITICAL_LOW',
+            (
+                toFloat64(b.remaining_balance_idr)
+                / if(
+                    coalesce(burn.burn_15m_idr, 0) > 0,
+                    toFloat64(burn.burn_15m_idr) / greatest(toFloat64(coalesce(burn.active_minutes_15m, 0)), 1.0),
+                    1.0
+                )
+            ) < 60.0, 'WARNING_WIRE_NOW',
+            'HEALTHY'
+        ) AS runway_status,
+        b.balance_version AS balance_version,
+        b.balance_updated_at AS balance_updated_at,
+        b._synced_at AS _synced_at
+    FROM ods.live_balance_snapshots AS b FINAL
+    LEFT JOIN combined_burn AS burn
+      ON b.entity_type = burn.entity_type
+     AND b.organization_code = burn.organization_code
+     AND b.entity_code = burn.entity_code
+    """)
+
     logger.info("Step 6/6: Creating Virtual Unified Serving View `gold.vw_unified_transactions`...")
     has_gold_fact = (
         execute_clickhouse_sql(

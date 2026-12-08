@@ -72,7 +72,7 @@ ANOMALY_MODES = (
 )
 
 
-def execute_clickhouse_sql(sql: str, database: str = "default") -> str:
+def execute_clickhouse_sql(sql: str, database: str = "default", timeout: float = 600.0) -> str:
     """Executes a SQL statement or JSONEachRow insert against ClickHouse over HTTP (:8123)."""
     ch_host = os.getenv("CLICKHOUSE_HOST", "127.0.0.1")
     ch_port = os.getenv("CLICKHOUSE_PORT", "8123")
@@ -85,7 +85,7 @@ def execute_clickhouse_sql(sql: str, database: str = "default") -> str:
     url = f"http://{ch_host}:{ch_port}/?{params}"
     req = urllib.request.Request(url, data=sql.encode("utf-8"), method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=600) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read().decode("utf-8").strip()
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", errors="replace").strip()
@@ -96,6 +96,7 @@ def insert_clickhouse_json_rows(
     table_full_name: str,
     rows: list[dict[str, Any]],
     async_insert: bool = False,
+    timeout: float = 600.0,
 ) -> None:
     """Bulk-inserts a list of dicts into a ClickHouse table using FORMAT JSONEachRow."""
     if not rows:
@@ -103,7 +104,7 @@ def insert_clickhouse_json_rows(
     payload_lines = [json.dumps(r, default=str) for r in rows]
     settings_clause = " SETTINGS async_insert=1, wait_for_async_insert=1" if async_insert else ""
     sql = f"INSERT INTO {table_full_name}{settings_clause} FORMAT JSONEachRow\n" + "\n".join(payload_lines) + "\n"
-    execute_clickhouse_sql(sql)
+    execute_clickhouse_sql(sql, timeout=timeout)
 
 
 def bootstrap_clickhouse_raw_schema() -> None:
@@ -1130,7 +1131,7 @@ def _run_full_multi_source_seed_impl(
                     """
                 )
             )
-        applied_migrations = apply_ledger_migrations(db_url=db_url, max_migration_num=6)
+        applied_migrations = apply_ledger_migrations(db_url=db_url, max_migration_num=7)
         logger.info("Applied migrations: %s", ", ".join(applied_migrations))
         _configure_window_adaptive_scd2(client, base_date, days, append_mode=False)
 
@@ -1147,7 +1148,7 @@ def _run_full_multi_source_seed_impl(
                 text("SELECT to_regclass('public.transactions') IS NOT NULL")
             ).scalar()
         if not table_exists:
-            applied_migrations = client.apply_migrations(max_migration_num=6)
+            applied_migrations = client.apply_migrations(max_migration_num=7)
             logger.info("Applied migrations: %s", ", ".join(applied_migrations))
         _configure_window_adaptive_scd2(client, base_date, days, append_mode=True)
 

@@ -76,7 +76,7 @@ class LedgerClient:
             db_url=db_url, use_test_db=use_test_db
         )
 
-    def apply_migrations(self, max_migration_num: int = 6) -> list[str]:
+    def apply_migrations(self, max_migration_num: int = 7) -> list[str]:
         """Applies SQL migrations 001..00N in order against the target PostgreSQL database."""
         applied: list[str] = []
         sql_files = sorted(MIGRATIONS_DIR.glob("*.sql"))

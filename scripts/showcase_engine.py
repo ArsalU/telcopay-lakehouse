@@ -723,6 +723,9 @@ def stream_real_clock_batch(
     db_url: str | None = None,
     sync_ods: bool = True,
     now_utc: datetime.datetime | None = None,
+    *,
+    return_ods_rows: bool = False,
+    ods_timeout: float | None = None,
 ) -> dict[str, Any]:
     """
     Generate one live micro-batch anchored to the current `Asia/Jakarta` wall-clock date/time,
@@ -911,9 +914,12 @@ def stream_real_clock_batch(
     if sync_ods:
         from telcopay_orchestration.ops.ods_promoter import stream_micro_batch_to_ods
 
-        ods_res = stream_micro_batch_to_ods(ods_rows, verify_counts=False)
+        if ods_timeout is None:
+            ods_res = stream_micro_batch_to_ods(ods_rows, verify_counts=False)
+        else:
+            ods_res = stream_micro_batch_to_ods(ods_rows, verify_counts=False, timeout=ods_timeout)
 
-    return {
+    result: dict[str, Any] = {
         "status": "OK",
         "local_date": target_date.isoformat(),
         "day_index": day_idx,
@@ -922,6 +928,9 @@ def stream_real_clock_batch(
         "first_tx_id": oltp_rows[0]["tx_id"],
         "last_tx_id": oltp_rows[-1]["tx_id"],
     }
+    if return_ods_rows:
+        result["ods_rows"] = ods_rows
+    return result
 
 
 def _inject_fault_dirty_rows_if_absent(client: LedgerClient, s_date: datetime.date) -> int:

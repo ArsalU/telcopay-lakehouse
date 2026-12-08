@@ -15,6 +15,7 @@ Responsibilities:
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import logging
@@ -25,11 +26,14 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import text
+
 from dlt_ingest.iceberg_catalog import (
     commit_rows_to_iceberg,
     get_iceberg_catalog,
     sync_iceberg_to_clickhouse_raw,
 )
+from ledger.config import get_engine
 from scripts.seed_multi_source import (
     execute_clickhouse_sql,
     insert_clickhouse_json_rows,
@@ -43,6 +47,15 @@ from telcopay_orchestration.utils.tolerances import PARITY_TOLERANCE_IDR
 logger = logging.getLogger("telcopay.ops.ods_promoter")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DBT_DIR = REPO_ROOT / "dbt_telcopay"
+
+BILLER_COA_TO_ENTITY = {
+    "1130": "BILLER_CORETELCO",
+    "1131": "BILLER_CELLWAVE",
+}
+ORG_LIABILITY_COA = {
+    "TELCOPAY": "2110",
+    "VOUCHERHUB": "2115",
+}
 
 
 def _query_ch_json(sql: str) -> list[dict[str, Any]]:
@@ -80,11 +93,16 @@ def check_active_parts_health(database: str = "ods", max_active_parts: int = 300
     }
 
 
-def stream_micro_batch_to_ods(rows: list[dict[str, Any]], verify_counts: bool = False) -> dict[str, Any]:
+def stream_micro_batch_to_ods(
+    rows: list[dict[str, Any]],
+    verify_counts: bool = False,
+    timeout: float = 10.0,
+) -> dict[str, Any]:
     """
-    Ingests a micro-batch of transactions into `ods.rt_events_hot`.
+    Ingests a micro-batch of transactions into `ods.rt_events_hot` using a short NRT HTTP timeout.
     ClickHouse Materialized Views automatically split and enrich rows into
-    `ods.live_transactions`, `ods.live_quarantine_dlq`, and `ods.live_minute_pulse`.
+    `ods.live_transactions`, `ods.live_quarantine_dlq`, `ods.live_minute_pulse`, and
+    `ods.live_partner_burn_pulse`.
     """
     if not rows:
         return {"landed_rows": 0, "live_valid_rows": 0, "hot_dlq_rows": 0}
@@ -105,7 +123,12 @@ def stream_micro_batch_to_ods(rows: list[dict[str, Any]], verify_counts: bool = 
             row_dict["mitra_fee"] = str(Decimal(str(row_dict["mitra_fee"])).quantize(Decimal("0.01")))
         prepared.append(row_dict)
 
-    insert_clickhouse_json_rows("ods.rt_events_hot", prepared, async_insert=not verify_counts)
+    insert_clickhouse_json_rows(
+        "ods.rt_events_hot",
+        prepared,
+        async_insert=not verify_counts,
+        timeout=timeout,
+    )
 
     valid_cnt = len(prepared)
     dlq_cnt = 0
@@ -115,22 +138,147 @@ def stream_micro_batch_to_ods(rows: list[dict[str, Any]], verify_counts: bool = 
         tx_ids = [str(r.get("tx_id", "")) for r in rows if r.get("tx_id")]
         if tx_ids:
             execute_clickhouse_sql(
-                "CREATE TABLE IF NOT EXISTS ods.batch_query_staging (tx_id String) ENGINE = Memory"
+                "CREATE TABLE IF NOT EXISTS ods.batch_query_staging (tx_id String) ENGINE = Memory",
+                timeout=timeout,
             )
-            execute_clickhouse_sql("TRUNCATE TABLE ods.batch_query_staging")
+            execute_clickhouse_sql("TRUNCATE TABLE ods.batch_query_staging", timeout=timeout)
             lines = "\n".join(json.dumps({"tx_id": tid}) for tid in tx_ids)
-            execute_clickhouse_sql(f"INSERT INTO ods.batch_query_staging FORMAT JSONEachRow\n{lines}")
+            execute_clickhouse_sql(
+                f"INSERT INTO ods.batch_query_staging FORMAT JSONEachRow\n{lines}",
+                timeout=timeout,
+            )
             where_clause = "WHERE tx_id IN (SELECT tx_id FROM ods.batch_query_staging)"
         else:
             where_clause = ""
 
-        valid_cnt = int(execute_clickhouse_sql(f"SELECT count() FROM ods.live_transactions FINAL {where_clause}") or "0")
-        dlq_cnt = int(execute_clickhouse_sql(f"SELECT count() FROM ods.live_quarantine_dlq FINAL {where_clause}") or "0")
+        valid_cnt = int(
+            execute_clickhouse_sql(f"SELECT count() FROM ods.live_transactions FINAL {where_clause}", timeout=timeout)
+            or "0"
+        )
+        dlq_cnt = int(
+            execute_clickhouse_sql(f"SELECT count() FROM ods.live_quarantine_dlq FINAL {where_clause}", timeout=timeout)
+            or "0"
+        )
 
     return {
         "landed_rows": len(prepared),
         "live_valid_rows": valid_cnt,
         "hot_dlq_rows": dlq_cnt,
+    }
+
+
+def _format_ch_datetime(ts: Any) -> str:
+    """Format a timestamp value into UTC `YYYY-MM-DD HH:MM:SS` for ClickHouse DateTime."""
+    if ts is None:
+        return datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(ts, datetime.datetime):
+        dt = ts.astimezone(datetime.UTC) if ts.tzinfo is not None else ts
+        return dt.strftime("%Y-%m-%d %H:%M:%S")
+    raw = str(ts).strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        parsed = datetime.datetime.fromisoformat(raw)
+        dt = parsed.astimezone(datetime.UTC) if parsed.tzinfo is not None else parsed
+        return dt.strftime("%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return raw[:19].replace("T", " ")
+
+
+def fetch_live_deposit_balances_from_pg(db_url: str | None = None) -> list[dict[str, Any]]:
+    """
+    Read current per-partner wallet balances (`public.partner_balances`) and upstream biller
+    prepaid floats (`public.account_balances` for COA 1130/1131) using O(1) indexed/small-table
+    lookups without scanning historical `postings` or `journal_entries`.
+    """
+    engine = get_engine(db_url=db_url)
+    snapshots: list[dict[str, Any]] = []
+
+    with engine.connect() as conn:
+        biller_rows = conn.execute(
+            text(
+                """
+                SELECT account_code, net_balance, version, updated_at
+                FROM public.account_balances
+                WHERE account_code IN ('1130', '1131')
+                ORDER BY account_code
+                """
+            )
+        ).mappings().all()
+
+        for row in biller_rows:
+            acct_code = str(row["account_code"])
+            entity_code = BILLER_COA_TO_ENTITY.get(acct_code, acct_code)
+            snapshots.append(
+                {
+                    "entity_type": "BILLER",
+                    "organization_code": "TELCOPAY",
+                    "entity_code": entity_code,
+                    "account_code": acct_code,
+                    "remaining_balance_idr": str(
+                        Decimal(str(row["net_balance"])).quantize(Decimal("0.01"))
+                    ),
+                    "balance_version": int(row["version"] or 1),
+                    "balance_updated_at": _format_ch_datetime(row.get("updated_at")),
+                }
+            )
+
+        has_partner_balances = conn.execute(
+            text("SELECT to_regclass('public.partner_balances') IS NOT NULL")
+        ).scalar()
+        if has_partner_balances:
+            partner_rows = conn.execute(
+                text(
+                    """
+                    SELECT organization_code, partner_code, net_balance, version, updated_at
+                    FROM public.partner_balances
+                    ORDER BY organization_code, partner_code
+                    """
+                )
+            ).mappings().all()
+            for row in partner_rows:
+                org_code = str(row["organization_code"]).strip().upper()
+                snapshots.append(
+                    {
+                        "entity_type": "PARTNER",
+                        "organization_code": org_code,
+                        "entity_code": str(row["partner_code"]),
+                        "account_code": ORG_LIABILITY_COA.get(org_code, "2110"),
+                        "remaining_balance_idr": str(
+                            Decimal(str(row["net_balance"])).quantize(Decimal("0.01"))
+                        ),
+                        "balance_version": int(row["version"] or 1),
+                        "balance_updated_at": _format_ch_datetime(row.get("updated_at")),
+                    }
+                )
+
+    return snapshots
+
+
+def sync_live_deposit_balances_to_ods(
+    db_url: str | None = None,
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    """
+    Sync lightweight partner & biller deposit snapshots from PostgreSQL into ClickHouse
+    `ods.live_balance_snapshots` so `ods.vw_partner_deposit_runway` computes real NRT runway.
+    """
+    rows = fetch_live_deposit_balances_from_pg(db_url=db_url)
+    if not rows:
+        return {"synced_rows": 0, "partner_rows": 0, "biller_rows": 0}
+
+    insert_clickhouse_json_rows(
+        "ods.live_balance_snapshots",
+        rows,
+        async_insert=True,
+        timeout=timeout,
+    )
+    partner_cnt = sum(1 for r in rows if r["entity_type"] == "PARTNER")
+    biller_cnt = sum(1 for r in rows if r["entity_type"] == "BILLER")
+    return {
+        "synced_rows": len(rows),
+        "partner_rows": partner_cnt,
+        "biller_rows": biller_cnt,
     }
 
 

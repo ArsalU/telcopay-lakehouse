@@ -3,7 +3,7 @@
 scripts/migrate_ledger.py
 =========================
 TelcoPay Lakehouse - Idempotent, Drift-Protected PostgreSQL Migration Runner
-Applies ledger/migrations/001..006.sql in order, recording and validating SHA-256 checksums
+Applies ledger/migrations/001..007.sql in order, recording and validating SHA-256 checksums
 in public.schema_migrations (Guardrail G-04).
 """
 
@@ -34,7 +34,7 @@ def compute_sha256(content: str) -> str:
 
 def apply_ledger_migrations(
     db_url: str | None = None,
-    max_migration_num: int = 6,
+    max_migration_num: int = 7,
     check_only: bool = False,
 ) -> list[str]:
     """
@@ -116,7 +116,7 @@ def apply_ledger_migrations(
 def main() -> int:
     parser = argparse.ArgumentParser(description="TelcoPay Ledger Schema Migration Runner")
     parser.add_argument("--db-url", type=str, default=None, help="Target PostgreSQL connection URL")
-    parser.add_argument("--max-migration", type=int, default=6, help="Maximum migration number to apply")
+    parser.add_argument("--max-migration", type=int, default=7, help="Maximum migration number to apply")
     parser.add_argument("--check-only", action="store_true", help="Fail if any migrations are unapplied or drifted")
     args = parser.parse_args()
 

@@ -40,7 +40,7 @@ logger = logging.getLogger("telcopay.seed_oltp")
 
 
 def init_schema(db_url: str | None = None) -> None:
-    """Applies PostgreSQL migrations 001-006 idempotently and bootstraps ClickHouse `raw.*` tables."""
+    """Applies PostgreSQL migrations 001-007 idempotently and bootstraps ClickHouse `raw.*` tables."""
     from sqlalchemy import text
 
     client = LedgerClient(db_url=db_url)
@@ -49,7 +49,7 @@ def init_schema(db_url: str | None = None) -> None:
             text("SELECT to_regclass('public.accounts') IS NOT NULL")
         ).scalar()
     if not has_accounts:
-        client.apply_migrations(max_migration_num=6)
+        client.apply_migrations(max_migration_num=7)
     bootstrap_clickhouse_raw_schema()
 
 
