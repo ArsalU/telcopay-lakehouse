@@ -69,12 +69,12 @@ You are operating on **TelcoPay Lakehouse (`telcopay-lakehouse`)**: an open-sour
 
 | Directory / File | Role & Contents |
 | :--- | :--- |
-| [`ledger/`](ledger/) | Double-Entry Accounting Core, Ed25519 Cryptographic Audit DMZ, and SQL migrations `001` to `006`. |
+| [`ledger/`](ledger/) | Double-Entry Accounting Core, Ed25519 Cryptographic Audit DMZ, and SQL migrations `001` to `007` (including O(1) `public.partner_balances`). |
 | [`generator/simulators/`](generator/simulators/) | Source 2 FastAPI Master Service (`:8001`), `CoreTelco` SFTP simulator, `BNV`/`FCSB` bank simulator, `VoucherHub` simulator. |
 | [`dlt_ingest/`](dlt_ingest/) | Zero-JVM Apache Iceberg Storage Engine (`iceberg_catalog.py`), Time-Travel DLQ, and MinIO S3 staging sync. |
 | [`scripts/seed_multi_source.py`](scripts/seed_multi_source.py) | Unified 5-source & ledger seeder supporting `--anomaly-mode NONE \| MISSING_IN_BILLER \| PRICE_MISMATCH \| UNRECORDED_TOPUP`. |
 | [`scripts/bootstrap_hot_ods.py`](scripts/bootstrap_hot_ods.py) | Speed Layer Hot ODS table, MV & dictionary bootstrap (`ods.*`). |
-| [`scripts/stream_ods_worker.py`](scripts/stream_ods_worker.py) | Standalone NRT Hot ODS continuous micro-batch streaming worker. |
+| [`scripts/stream_ods_worker.py`](scripts/stream_ods_worker.py) | Standalone NRT Hot ODS continuous micro-batch streaming worker (`10s` timeout, bounded blip replay, mid-day outage alerts, periodic balance sync). |
 | [`scripts/verify_e2_medium_readiness.py`](scripts/verify_e2_medium_readiness.py) | Automated 3-gate GCP `e2-medium` (4 GB RAM) cgroup & concurrency stress benchmark. |
 | [`scripts/verify_audit_chain.py`](scripts/verify_audit_chain.py) | Cryptographic verifier for `audit_dmz.sealed_journal_chain` (JCS + SHA-256 + Ed25519). |
 | [`scripts/verify_anonymization.py`](scripts/verify_anonymization.py) | Gate 0 scanner for UTF-8 encoding and Windows-1252 Mojibake. |

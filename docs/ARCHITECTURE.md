@@ -88,11 +88,14 @@ flowchart TD
 ## 3. Near-Real-Time (NRT) Hot ODS Speed Layer
 
 ### Micro-Batch Architecture (`scripts/bootstrap_hot_ods.py`)
-Live API traffic streams into `ods.rt_events_hot` (`ReplacingMergeTree(_ingested_at)`, 7-day TTL safety net). ClickHouse Materialized Views enrich incoming events in `< 15ms` using in-memory `HASHED()` dictionaries (`ods.dict_active_products` from `raw.catalog_products` and `ods.dict_active_partners` from `raw.partner_tiers`, refreshing every `30-60s`) into three targets:
+Live API traffic streams into `ods.rt_events_hot` (`ReplacingMergeTree(_ingested_at)`, 7-day TTL safety net) via `scripts/stream_ods_worker.py`, which decouples PostgreSQL commits from ClickHouse pushes (`10s` NRT HTTP timeout vs. `600s` batch default), buffers transient 15-60s blips inside a bounded in-memory FIFO queue (`BoundedODSRetryBuffer`, 20-batch cap, zero Postgres outbox IOPS), and escalates prolonged mid-day outages via debounced Discord alerts (`NRTStreamHealthTracker`). ClickHouse Materialized Views enrich incoming events in `< 15ms` using in-memory `HASHED()` dictionaries (`ods.dict_active_products` from `raw.catalog_products` and `ods.dict_active_partners` from `raw.partner_tiers`, refreshing every `30-60s`) into four targets:
 
 - **`ods.live_transactions`**: Valid live transactions immediately queryable by operations.
 - **`ods.live_quarantine_dlq`**: Near-real-time (NRT) isolated structural or dimensional anomalies.
-- **`ods.live_minute_pulse`**: 1-minute tumbling aggregations (`SummingMergeTree`) tracking live revenue, volume, and margin.
+- **`ods.live_minute_pulse`**: 1-minute tumbling aggregations (`SummingMergeTree`) tracking organization-level revenue, volume, and margin.
+- **`ods.live_partner_burn_pulse`**: 1-minute per-partner and per-biller burn aggregations (`SummingMergeTree`, 7-day TTL) paired with periodic O(1) balance snapshots (`ods.live_balance_snapshots` synced every `60s` from PostgreSQL `public.partner_balances` via migration `007` and biller floats `1130`/`1131` in `public.account_balances`, zero `postings` scans).
+
+Operations queries **`ods.vw_partner_deposit_runway`** for per-partner and per-biller trailing 15-minute burn velocity (`IDR/min`), remaining balance, estimated runway minutes, and actionable status (`CRITICAL_LOW` `< 30m`, `WARNING_WIRE_NOW` `< 60m`, `HEALTHY`, `IDLE`).
 
 Hybrid reporting reads `gold.vw_unified_transactions`, unioning `SETTLED_GOLD` rows from `gold.fact_transactions` with `LIVE_HOT_ODS` rows from `ods.live_transactions FINAL` (anti-joined on `tx_id`).
 

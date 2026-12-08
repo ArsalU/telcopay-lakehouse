@@ -12,7 +12,7 @@ Every pull request and push to `main` runs the 8-Gate Live Verification Pipeline
 1. **Gate 0: UTF-8 Encoding & Lint Gate**:
    - Executes `python scripts/verify_anonymization.py`, `ruff check`, and `sqlfluff lint --dialect clickhouse`.
 2. **Gate 1: Infrastructure & Migration Bootstrap**:
-   - Starts `postgres-oltp` (`:5434`), `postgres-ledger-test` (`:5436`), `minio` (`:9000`), and `clickhouse` (`:8123`), and applies migrations `001` to `006`.
+   - Starts `postgres-oltp` (`:5434`), `postgres-ledger-test` (`:5436`), `minio` (`:9000`), and `clickhouse` (`:8123`), and applies migrations `001` to `007`.
 3. **Gate 2: Double-Entry Ledger & Cryptographic DMZ Invariants**:
    - Runs `pytest tests/test_ledger_invariants.py tests/test_crypto_audit_dmz.py -v` and `python scripts/verify_audit_chain.py --test-db`.
 4. **Gate 3: 5-Source Deterministic Seeding & Master API Health**:
